@@ -210,6 +210,11 @@ async function startServer() {
       thinkingLevel?: string;
       systemInstruction?: string;
       useSearch?: boolean;
+      clientTime?: {
+        timeZone?: string;
+        localDateTime?: string;
+        iso?: string;
+      };
       messages?: ChatMessagePayload[];
     };
 
@@ -237,13 +242,78 @@ async function startServer() {
     const customInstruction =
       typeof body.systemInstruction === "string" ? body.systemInstruction.trim() : "";
 
-    const baseInstruction = [
-      "You are Rk Ai, a fast, accurate, and thoughtful Smart Chat AI assistant Designed and Developed by Ricky Khatri.",
-      "Respond clearly using clean Markdown formatting when helpful (concise headings, bullet points, tables, and fenced code blocks with language identifiers).",
-      customInstruction ? `Active Assistant Persona Instructions:\n${customInstruction}` : "",
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+    const safeTimeZone =
+      typeof body.clientTime?.timeZone === "string"
+        ? body.clientTime.timeZone.replace(/[^\w/+-]/g, "").slice(0, 64)
+        : "UTC";
+    const safeLocalDateTime =
+      typeof body.clientTime?.localDateTime === "string"
+        ? body.clientTime.localDateTime.replace(/[\r\n]/g, " ").trim().slice(0, 120)
+        : new Date().toUTCString();
+
+    const isPureClockQuery = (text: string): boolean => {
+      const normalized = text.toLowerCase().trim();
+      return (
+        normalized.length < 60 &&
+        /\b(what('s| is) (the |today's )?(date|time|day)|current (date|time|day|year)|today's date)\b/.test(
+          normalized
+        ) &&
+        !/\b(horoscope|weather|news|score|price|transit|astrology|rashifal|panchang|stock|match|election)\b/.test(
+          normalized
+        )
+      );
+    };
+
+    const LIVE_INFO_REGEX =
+      /\b(horoscope|rashifal|zodiac|astrolog\w*|transits?|mercury retrograde|moon phase|full moon|new moon|panchang|muhurat|tithi|tarot|weather|temperature|forecast|rain|aqi|news|headlines?|latest|breaking|trending|score|cricket|football|ipl|fifa|match|winner|standings|election|stock|share price|bitcoin|crypto|btc|eth|gold price|silver price|exchange rate|usd to|inr to|today'?s|tonight|right now|this week|this month|currently|movies? in theaters?|release date|holiday|festival|who won|current (president|pm|prime minister|ceo))\b/i;
+
+    const ASTROLOGY_REGEX =
+      /\b(horoscope|rashifal|zodiac|astrolog\w*|transits?|mercury retrograde|moon phase|full moon|new moon|tarot|aries|taurus|gemini|cancer|leo|virgo|libra|scorpio|sagittarius|capricorn|aquarius|pisces|sun sign|moon sign|rising sign|natal chart|birth chart)\b/i;
+
+    const latestUserMsg = [...messages].reverse().find((m) => m.role === "user")?.text ?? "";
+    const recentUserText = messages
+      .filter((m) => m.role === "user")
+      .slice(-2)
+      .map((m) => m.text)
+      .join(" ");
+
+    const autoSearch =
+      !isPureClockQuery(latestUserMsg) &&
+      (LIVE_INFO_REGEX.test(latestUserMsg) ||
+        (latestUserMsg.trim().length <= 40 && LIVE_INFO_REGEX.test(recentUserText)));
+
+    const isAstrologyQuery =
+      ASTROLOGY_REGEX.test(latestUserMsg) ||
+      (latestUserMsg.trim().length <= 40 && ASTROLOGY_REGEX.test(recentUserText));
+
+    const enableSearch = Boolean(body.useSearch) || autoSearch;
+
+    const buildInstruction = (attemptUseSearch: boolean, fellBackFromSearch: boolean) => {
+      let searchGuidance: string;
+      if (attemptUseSearch) {
+        searchGuidance =
+          "Live Google Search grounding is enabled for this request. Use web search results to answer requests for daily horoscopes, astrological transits, weather, news, scores, prices, or current events directly and helpfully—never refuse with 'as an AI, I don't track live information' or similar disclaimers.";
+      } else if (fellBackFromSearch && isAstrologyQuery) {
+        searchGuidance = `Live web search is temporarily unavailable due to API quota limits, and no search tool is attached to this turn. Do NOT attempt to invoke any search tool, and do NOT refuse with 'as an AI, I don't track live astrological transits or daily horoscopes'. Instead, immediately provide a complete, thoughtful, engaging daily horoscope and seasonal astrological overview for the requested zodiac sign(s) tailored to today's exact date (${safeLocalDateTime}) and the current solar zodiac season (never invent exact planetary degrees or exact hour-by-hour aspects). End with a single brief, polite note that live web ephemeris search is temporarily unavailable on the current quota.`;
+      } else if (fellBackFromSearch) {
+        searchGuidance =
+          "Live web search is temporarily unavailable due to API quota limits, and no search tool is attached to this turn. Do NOT attempt to invoke any search tool, and do NOT invent real-time figures (such as live weather, breaking news, match scores, or current stock/crypto prices). Respond concisely and naturally: briefly mention that live web search is temporarily unavailable because the current API quota limit was reached (adding a billing-enabled API key enables live search), and offer helpful evergreen context where relevant.";
+      } else {
+        searchGuidance =
+          "Be direct, helpful, and avoid unnecessary 'as an AI' refusals. Never attempt to invoke any web search tool since none is attached to this turn.";
+      }
+
+      return [
+        "You are Rk Ai, a fast, accurate, and thoughtful Smart Chat AI assistant Designed and Developed by Ricky Khatri.",
+        `Current user date and time: ${safeLocalDateTime} (Timezone: ${safeTimeZone}).`,
+        "Always use this exact current date, day of week, time, and timezone when answering questions about today, tomorrow, yesterday, the current time, or the current year. Never say you do not have access to a live clock or tell the user to check their device settings for the date or time.",
+        searchGuidance,
+        "Respond clearly using clean Markdown formatting when helpful (concise headings, bullet points, tables, and fenced code blocks with language identifiers).",
+        customInstruction ? `Active Assistant Persona Instructions:\n${customInstruction}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+    };
 
     const turns = messages.slice(-8).map((msg) => {
       if (msg.role === "assistant") {
@@ -277,8 +347,12 @@ async function startServer() {
       }
     };
 
+    if (enableSearch) {
+      writeEvent({ type: "status", status: "Searching the web..." });
+    }
+
     const attempts: Array<{ model: string; useSearch: boolean; delayMs: number }> = [
-      { model: requestedModel, useSearch: Boolean(body.useSearch), delayMs: 0 },
+      { model: requestedModel, useSearch: enableSearch, delayMs: 0 },
       { model: "gemini-3.5-flash-lite", useSearch: false, delayMs: 0 },
     ];
 
@@ -296,7 +370,11 @@ async function startServer() {
     for (let i = 0; i < uniqueAttempts.length; i++) {
       if (closed) break;
       const attempt = uniqueAttempts[i];
-      if (attempt.delayMs > 0) {
+      const fellBackFromSearch = enableSearch && !attempt.useSearch && i > 0;
+
+      if (fellBackFromSearch) {
+        writeEvent({ type: "status", status: "Preparing response..." });
+      } else if (attempt.delayMs > 0) {
         writeEvent({ type: "status", status: "Switching to fast queue..." });
         await sleep(attempt.delayMs);
         if (closed) break;
@@ -304,15 +382,18 @@ async function startServer() {
 
       let emittedText = false;
       try {
-        const stream = await ai.interactions.create({
-          model: attempt.model,
-          input: turns.length === 1 ? turns[0].content : turns,
-          system_instruction: baseInstruction,
-          generation_config: { thinking_level: resolveThinkingLevel(attempt.model) },
-          ...(attempt.useSearch ? { tools: [{ type: "google_search" as const }] } : {}),
-          stream: true,
-          store: false,
-        });
+        const stream = await ai.interactions.create(
+          {
+            model: attempt.model,
+            input: turns.length === 1 ? turns[0].content : turns,
+            system_instruction: buildInstruction(attempt.useSearch, fellBackFromSearch),
+            generation_config: { thinking_level: resolveThinkingLevel(attempt.model) },
+            ...(attempt.useSearch ? { tools: [{ type: "google_search" as const }] } : {}),
+            stream: true,
+            store: false,
+          },
+          { retries: { strategy: "none" } }
+        );
 
         let sources: GroundedSource[] = [];
 
@@ -338,6 +419,10 @@ async function startServer() {
           }
         }
 
+        if (!emittedText && i < uniqueAttempts.length - 1) {
+          continue;
+        }
+
         if (sources.length > 0) {
           writeEvent({ type: "sources", sources });
         }
@@ -347,7 +432,7 @@ async function startServer() {
         break;
       } catch (err) {
         lastError = err;
-        // Only retry on rate-limit errors when nothing has streamed yet
+        // Retry immediately on rate-limit errors (or search failure) when nothing has streamed yet
         if (!emittedText && isRateLimitError(err) && i < uniqueAttempts.length - 1) {
           continue;
         }

@@ -187,6 +187,21 @@ export default function App() {
       };
 
       try {
+        const now = new Date();
+        const clientTime = {
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+          localDateTime: now.toLocaleString("en-US", {
+            weekday: "long",
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            timeZoneName: "short",
+          }),
+          iso: now.toISOString(),
+        };
+
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -196,6 +211,7 @@ export default function App() {
             thinkingLevel: settings.thinkingLevel,
             systemInstruction: persona.systemInstruction,
             useSearch: enableSearch,
+            clientTime,
             messages: conversationMessages.map((m) => ({
               role: m.role,
               text: m.text,
