@@ -1,0 +1,327 @@
+import React, { useState } from "react";
+import {
+  Check,
+  Download,
+  Pencil,
+  Pin,
+  Plus,
+  Search,
+  Settings,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { AssistantPersona, ChatThread } from "../types/chat";
+import { PWAInstallButton } from "./PWAInstallButton";
+import { RkLogo } from "./RkLogo";
+
+interface SidebarProps {
+  isOpen: boolean;
+  onClose: () => void;
+  threads: ChatThread[];
+  activeThreadId: string | null;
+  personas: AssistantPersona[];
+  onSelectThread: (id: string) => void;
+  onNewChat: () => void;
+  onDeleteThread: (id: string) => void;
+  onTogglePin: (id: string) => void;
+  onRenameThread: (id: string, title: string) => void;
+  onExportThread: (id: string) => void;
+  onOpenAssistants: () => void;
+  onOpenSettings: () => void;
+}
+
+function formatShortDate(ts: number): string {
+  const diffMs = Date.now() - ts;
+  const diffMins = Math.floor(diffMs / 60000);
+  if (diffMins < 1) return "Just now";
+  if (diffMins < 60) return `${diffMins}m ago`;
+  const diffHours = Math.floor(diffMins / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  return new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  isOpen,
+  onClose,
+  threads,
+  activeThreadId,
+  personas,
+  onSelectThread,
+  onNewChat,
+  onDeleteThread,
+  onTogglePin,
+  onRenameThread,
+  onExportThread,
+  onOpenAssistants,
+  onOpenSettings,
+}) => {
+  const [query, setQuery] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const filtered = threads.filter((t) => {
+    if (!normalizedQuery) return true;
+    if (t.title.toLowerCase().includes(normalizedQuery)) return true;
+    return t.messages.some((m) => m.text.toLowerCase().includes(normalizedQuery));
+  });
+
+  const pinnedThreads = filtered.filter((t) => t.pinned);
+  const recentThreads = filtered.filter((t) => !t.pinned);
+
+  const startRename = (thread: ChatThread) => {
+    setEditingId(thread.id);
+    setEditingTitle(thread.title);
+  };
+
+  const commitRename = (id: string) => {
+    const trimmed = editingTitle.trim();
+    if (trimmed) {
+      onRenameThread(id, trimmed);
+    }
+    setEditingId(null);
+  };
+
+  const renderThreadRow = (thread: ChatThread) => {
+    const isActive = thread.id === activeThreadId;
+    const isEditing = editingId === thread.id;
+    const persona = personas.find((p) => p.id === thread.personaId);
+
+    return (
+      <div
+        key={thread.id}
+        className={`group relative rounded-xl transition-colors ${
+          isActive
+            ? "bg-surface-hover text-ink-strong"
+            : "text-ink hover:bg-surface-raised"
+        }`}
+      >
+        {isEditing ? (
+          <div className="flex items-center gap-1.5 px-2.5 py-2">
+            <input
+              type="text"
+              value={editingTitle}
+              onChange={(e) => setEditingTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") commitRename(thread.id);
+                if (e.key === "Escape") setEditingId(null);
+              }}
+              autoFocus
+              aria-label="Rename conversation"
+              className="w-full rounded-lg border border-accent bg-surface px-2 py-1 text-xs text-ink-strong focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => commitRename(thread.id)}
+              aria-label="Save title"
+              className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-accent-text hover:bg-surface-hover cursor-pointer"
+            >
+              <Check className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-1 px-2.5 py-2">
+            <button
+              type="button"
+              onClick={() => {
+                onSelectThread(thread.id);
+                onClose();
+              }}
+              className="min-w-0 flex-1 text-left cursor-pointer py-0.5"
+            >
+              <div className="truncate text-[13.5px] font-medium leading-snug">
+                {thread.title}
+              </div>
+              <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-muted tabular-nums truncate">
+                <span>{persona?.name ?? "Smart General"}</span>
+                <span aria-hidden="true">·</span>
+                <span>{formatShortDate(thread.updatedAt)}</span>
+              </div>
+            </button>
+
+            <div className="flex items-center gap-0.5 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
+              <button
+                type="button"
+                onClick={() => onTogglePin(thread.id)}
+                title={thread.pinned ? "Unpin chat" : "Pin chat"}
+                aria-label={thread.pinned ? "Unpin chat" : "Pin chat"}
+                className={`min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg transition cursor-pointer ${
+                  thread.pinned
+                    ? "text-accent-text"
+                    : "text-ink-muted hover:text-ink-strong hover:bg-surface-hover"
+                }`}
+              >
+                <Pin className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => startRename(thread)}
+                title="Rename chat"
+                aria-label="Rename chat"
+                className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-ink-muted hover:text-ink-strong hover:bg-surface-hover transition cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onExportThread(thread.id)}
+                title="Export Markdown"
+                aria-label="Export Markdown"
+                className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-ink-muted hover:text-ink-strong hover:bg-surface-hover transition cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onDeleteThread(thread.id)}
+                title="Delete chat"
+                aria-label="Delete chat"
+                className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-ink-muted hover:text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <>
+      {isOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm lg:hidden"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+      )}
+
+      <aside
+        aria-label="Conversation history"
+        className={`fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col border-r border-line bg-sidebar transition-transform duration-200 ease-out lg:static lg:translate-x-0 ${
+          isOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        {/* Top Brand + New Chat */}
+        <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <RkLogo size={30} />
+            <span className="font-display text-lg font-bold tracking-tight text-ink-strong whitespace-nowrap">
+              Rk Ai
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close sidebar"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-ink-muted hover:bg-surface-hover lg:hidden cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="px-3 pb-3 space-y-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              onNewChat();
+              onClose();
+            }}
+            className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-accent-hover active:scale-[0.99] transition cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>New Chat</span>
+          </button>
+
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search chats..."
+              aria-label="Search chats"
+              className="w-full min-h-[40px] rounded-xl border border-line bg-surface pl-9 pr-3 text-sm text-ink-strong placeholder:text-ink-muted focus:border-accent focus:outline-none"
+            />
+          </div>
+        </div>
+
+        {/* Thread Lists */}
+        <div className="flex-1 overflow-y-auto px-2.5 py-1 space-y-4">
+          {filtered.length === 0 ? (
+            <div className="px-3 py-8 text-center text-xs text-ink-muted">
+              {threads.length === 0
+                ? "Your saved conversations will appear here."
+                : "No conversations match your search."}
+            </div>
+          ) : (
+            <>
+              {pinnedThreads.length > 0 && (
+                <div>
+                  <div className="px-2.5 pb-1.5 text-xs font-medium text-ink-muted">
+                    Pinned
+                  </div>
+                  <div className="space-y-0.5">{pinnedThreads.map(renderThreadRow)}</div>
+                </div>
+              )}
+
+              {recentThreads.length > 0 && (
+                <div>
+                  <div className="px-2.5 pb-1.5 text-xs font-medium text-ink-muted">
+                    Recent
+                  </div>
+                  <div className="space-y-0.5">{recentThreads.map(renderThreadRow)}</div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Footer Controls + Install + Credit */}
+        <div className="border-t border-line p-3 space-y-2 pb-safe">
+          <PWAInstallButton />
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenAssistants();
+                onClose();
+              }}
+              className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-accent-text shrink-0" />
+              <span>Assistants</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onOpenSettings();
+                onClose();
+              }}
+              className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
+            >
+              <Settings className="w-3.5 h-3.5 text-ink-muted shrink-0" />
+              <span>Settings</span>
+            </button>
+          </div>
+
+          <p className="pt-1 text-center text-[11px] text-ink-muted">
+            Designed and Developed by{" "}
+            <a
+              href="https://rickykhatri.github.io/ricky-khatri-cv/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-ink-strong hover:text-accent-text underline underline-offset-2 transition-colors"
+            >
+              Ricky Khatri
+            </a>
+          </p>
+        </div>
+      </aside>
+    </>
+  );
+};
