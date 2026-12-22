@@ -29,6 +29,7 @@ interface SidebarProps {
   onExportThread: (id: string) => void;
   onOpenAssistants: () => void;
   onOpenSettings: () => void;
+  onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
 }
 
 function formatShortDate(ts: number): string {
@@ -55,6 +56,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onExportThread,
   onOpenAssistants,
   onOpenSettings,
+  onOpenStudio,
 }) => {
   const [query, setQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -282,6 +284,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Footer Controls + Install + Credit */}
         <div className="border-t border-line p-3 space-y-2 pb-safe">
           <PWAInstallButton />
+
+          <button
+            type="button"
+            onClick={() => {
+              onOpenStudio?.();
+              onClose();
+            }}
+            className="flex w-full min-h-[40px] items-center justify-center gap-2 rounded-xl border border-accent-line bg-accent-soft px-3 text-xs font-semibold text-accent-text hover:bg-accent-soft/80 transition cursor-pointer whitespace-nowrap"
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span>Creation Studio</span>
+          </button>
 
           <div className="grid grid-cols-2 gap-2">
             <button

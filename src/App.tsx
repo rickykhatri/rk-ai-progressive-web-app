@@ -4,6 +4,7 @@ import { useOnlineStatus } from "./hooks/useOnlineStatus";
 import { useTheme } from "./hooks/useTheme";
 import { AssistantsModal } from "./components/AssistantsModal";
 import { ChatViewport } from "./components/ChatViewport";
+import { MediaStudioModal } from "./components/MediaStudioModal";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
@@ -79,6 +80,8 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [assistantsOpen, setAssistantsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [studioTab, setStudioTab] = useState<"image" | "video" | "pdf">("image");
   const [isGenerating, setIsGenerating] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string>("Generating...");
 
@@ -152,6 +155,11 @@ export default function App() {
     setDraftModel(settings.defaultModel);
     setUseSearch(settings.useSearchByDefault);
   }, [settings.defaultModel, settings.useSearchByDefault]);
+
+  const handleOpenStudio = useCallback((tab: "image" | "video" | "pdf" = "image") => {
+    setStudioTab(tab);
+    setStudioOpen(true);
+  }, []);
 
   const streamAssistantReply = useCallback(
     async (
@@ -529,6 +537,7 @@ export default function App() {
         onExportThread={handleExportThread}
         onOpenAssistants={() => setAssistantsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenStudio={handleOpenStudio}
       />
 
       <ChatViewport
@@ -551,6 +560,7 @@ export default function App() {
         onExportCurrent={() => {
           if (activeThread) handleExportThread(activeThread.id);
         }}
+        onOpenStudio={handleOpenStudio}
       />
 
       <OfflineIndicator />
@@ -595,6 +605,13 @@ export default function App() {
           setActiveThreadId(null);
         }}
         totalChats={threads.length}
+      />
+
+      <MediaStudioModal
+        isOpen={studioOpen}
+        onClose={() => setStudioOpen(false)}
+        activeThread={activeThread}
+        initialTab={studioTab}
       />
     </div>
   );

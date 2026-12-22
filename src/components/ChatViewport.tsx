@@ -13,6 +13,7 @@ import {
   Paperclip,
   Plus,
   RefreshCw,
+  Sparkles,
   Square,
   Volume2,
   X,
@@ -29,6 +30,8 @@ import { useSpeechInput } from "../hooks/useSpeechInput";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { RkLogo } from "./RkLogo";
+
+import { exportMessageToPDF } from "../utils/pdfGenerator";
 
 interface ChatViewportProps {
   thread: ChatThread | null;
@@ -53,6 +56,7 @@ interface ChatViewportProps {
   onStopGenerating: () => void;
   onRegenerateLast: () => void;
   onExportCurrent: () => void;
+  onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
 }
 
 function readFileAsAttachment(file: File): Promise<ChatAttachment | null> {
@@ -113,6 +117,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   onStopGenerating,
   onRegenerateLast,
   onExportCurrent,
+  onOpenStudio,
 }) => {
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -271,6 +276,16 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onOpenStudio?.()}
+            title="Open Creation Studio (AI Image, Motion Video, PDF)"
+            aria-label="Open Creation Studio"
+            className="min-h-[40px] px-3 flex items-center gap-1.5 rounded-xl border border-line bg-surface text-xs font-medium text-ink hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-accent-text shrink-0" />
+            <span className="hidden xs:inline">Studio</span>
+          </button>
           <div className="hidden sm:block">
             <PWAInstallButton compact />
           </div>
@@ -348,8 +363,51 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               })}
             </div>
 
+            {/* Creation Studio Quick Actions */}
+            <div className="mt-5 w-full rounded-2xl border border-line bg-surface-raised/40 p-3.5">
+              <div className="flex items-center justify-between mb-2.5 px-0.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-strong">
+                  <Sparkles className="w-3.5 h-3.5 text-accent-text" />
+                  <span>Rk Creation Studio</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenStudio?.()}
+                  className="text-xs text-accent-text hover:underline cursor-pointer"
+                >
+                  Open Studio &rarr;
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenStudio?.("image")}
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-2.5 text-center hover:border-accent hover:bg-surface-hover transition cursor-pointer"
+                >
+                  <span className="text-lg">🎨</span>
+                  <span className="text-xs font-medium text-ink-strong">Create Image</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenStudio?.("video")}
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-2.5 text-center hover:border-accent hover:bg-surface-hover transition cursor-pointer"
+                >
+                  <span className="text-lg">🎬</span>
+                  <span className="text-xs font-medium text-ink-strong">Create Video</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenStudio?.("pdf")}
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-2.5 text-center hover:border-accent hover:bg-surface-hover transition cursor-pointer"
+                >
+                  <span className="text-lg">📄</span>
+                  <span className="text-xs font-medium text-ink-strong">Create PDF</span>
+                </button>
+              </div>
+            </div>
+
             {/* Starter Prompt Grid */}
-            <div className="mt-7 grid w-full grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="mt-6 grid w-full grid-cols-1 sm:grid-cols-2 gap-3">
               {STARTER_PROMPTS.map((item) => (
                 <button
                   key={item.id}
@@ -507,6 +565,16 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                             )}
                           </button>
                         )}
+
+                        <button
+                          type="button"
+                          onClick={() => exportMessageToPDF(msg, thread?.title || "Rk Ai")}
+                          className="min-h-[34px] flex items-center gap-1.5 rounded-lg px-2 text-xs text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer"
+                          title="Download this answer as PDF"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>PDF</span>
+                        </button>
 
                         {isLastAssistant && (
                           <button
