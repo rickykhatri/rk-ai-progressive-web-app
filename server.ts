@@ -5,6 +5,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
 import { getFreeRealtimeData, type RealtimeDataResult } from "./src/utils/freeRealtimeData.ts";
+import { parseUploadedFile } from "./src/utils/fileParser.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -19,7 +20,9 @@ interface AttachmentPayload {
   name: string;
   mimeType: string;
   data: string;
-  kind: "image" | "text";
+  rawBase64?: string;
+  metaLabel?: string;
+  kind: "image" | "text" | "document";
 }
 
 interface ChatMessagePayload {
@@ -48,10 +51,16 @@ function formatContentForUserTurn(msg: ChatMessagePayload) {
   const blocks: Array<
     | { type: "text"; text: string }
     | { type: "image"; mime_type: string; data: string }
+    | { type: "document"; mime_type: string; data: string }
   > = [];
 
-  const textAttachments = (msg.attachments ?? []).filter((a) => a.kind === "text");
+  const textAttachments = (msg.attachments ?? []).filter(
+    (a) => a.kind === "text" || a.kind === "document"
+  );
   const imageAttachments = (msg.attachments ?? []).filter((a) => a.kind === "image");
+  const documentBinaryAttachments = (msg.attachments ?? []).filter(
+    (a) => a.kind === "document" && Boolean(a.rawBase64)
+  );
 
   for (const img of imageAttachments) {
     if (img.data && img.mimeType.startsWith("image/")) {
@@ -63,18 +72,41 @@ function formatContentForUserTurn(msg: ChatMessagePayload) {
     }
   }
 
-  let combinedText = msg.text?.trim() ?? "";
+  for (const doc of documentBinaryAttachments) {
+    if (doc.rawBase64) {
+      blocks.push({
+        type: "document",
+        mime_type: "application/pdf",
+        data: doc.rawBase64,
+      });
+    }
+  }
+
+  const userPrompt = msg.text?.trim() ?? "";
+  let combinedText = userPrompt;
+
   if (textAttachments.length > 0) {
     const fileContext = textAttachments
-      .map((f) => `[Attached file: ${f.name}]\n\`\`\`\n${f.data.slice(0, 24000)}\n\`\`\``)
+      .map((f) => {
+        const meta = f.metaLabel ? ` (${f.metaLabel})` : "";
+        return `[Attached file: ${f.name}${meta}]\n${f.data.slice(0, 48000)}`;
+      })
       .join("\n\n");
-    combinedText = combinedText ? `${combinedText}\n\n${fileContext}` : fileContext;
+
+    if (combinedText) {
+      combinedText = `${combinedText}\n\n${fileContext}`;
+    } else {
+      combinedText = `Please read the attached file(s) thoroughly and explain all key details, structure, data, figures, and insights clearly:\n\n${fileContext}`;
+    }
   }
 
   if (combinedText) {
     blocks.push({ type: "text", text: combinedText });
   } else if (blocks.length > 0) {
-    blocks.push({ type: "text", text: "Please analyze the attached image." });
+    blocks.push({
+      type: "text",
+      text: "Please examine the attached file(s)/image(s) thoroughly: read any visible text, numbers, tables, or visual details, and explain everything clearly.",
+    });
   }
 
   return blocks;
@@ -157,7 +189,7 @@ function formatErrorMessage(err: unknown): { status: number; message: string } {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: "15mb" }));
+  app.use(express.json({ limit: "30mb" }));
 
   app.get("/api/health", (_req: Request, res: Response) => {
     res.json({
@@ -165,6 +197,31 @@ async function startServer() {
       app: "Rk Ai",
       configured: Boolean(getAiClient()),
     });
+  });
+
+  app.all(["/share-target", "/share-target/"], (_req: Request, res: Response) => {
+    res.redirect(303, "/?shared=1");
+  });
+
+  app.post("/api/parse-file", async (req: Request, res: Response) => {
+    const { name, mimeType, dataBase64 } = req.body as {
+      name?: string;
+      mimeType?: string;
+      dataBase64?: string;
+    };
+
+    if (!name || typeof dataBase64 !== "string" || !dataBase64) {
+      res.status(400).json({ error: "Missing file name or file data." });
+      return;
+    }
+
+    try {
+      const result = await parseUploadedFile(name, mimeType || "", dataBase64);
+      res.json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to parse uploaded file.";
+      res.status(422).json({ error: `Unable to read "${name}": ${msg}` });
+    }
   });
 
   app.post("/api/title", async (req: Request, res: Response) => {
@@ -469,9 +526,29 @@ async function startServer() {
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false },
       appType: "spa",
     });
+
+    app.get("/@vite/client", async (_req: Request, res: Response, next) => {
+      try {
+        const result = await vite.transformRequest("/@vite/client");
+        if (result?.code) {
+          const patched = result.code.replace(
+            /const transport = normalizeModuleRunnerTransport\([\s\S]*?(?=let willUnload = false;)/,
+            "const transport = normalizeModuleRunnerTransport({ async connect() {}, async disconnect() {}, send() {} });\n"
+          );
+          res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+          res.setHeader("Cache-Control", "no-cache");
+          res.send(patched);
+          return;
+        }
+      } catch {
+        // fall through to vite.middlewares
+      }
+      next();
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, "dist");

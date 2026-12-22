@@ -16,9 +16,11 @@ export interface ChatAttachment {
   name: string;
   mimeType: string;
   size: number;
-  kind: "image" | "text";
-  data: string; // base64 for image, plain text for text files
+  kind: "image" | "text" | "document";
+  data: string; // base64 for image, extracted text for parsed docs/text
+  rawBase64?: string; // optional raw PDF base64 when visual document fallback is needed
   previewUrl?: string; // data URL for rendering image thumbnails
+  metaLabel?: string; // e.g., "PDF · 5 pages", "Excel · 2 sheets", "Word · 1,240 words"
 }
 
 export interface GroundedSource {

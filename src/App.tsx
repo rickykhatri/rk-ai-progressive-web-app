@@ -121,7 +121,8 @@ export default function App() {
             ...m,
             attachments: m.attachments?.map((a) => ({
               ...a,
-              data: a.kind === "image" ? "" : a.data,
+              data: a.kind === "image" ? "" : a.data.slice(0, 6000),
+              rawBase64: undefined,
               previewUrl: undefined,
             })),
           })),
@@ -228,6 +229,8 @@ export default function App() {
                 name: a.name,
                 mimeType: a.mimeType,
                 data: a.data,
+                rawBase64: a.rawBase64,
+                metaLabel: a.metaLabel,
                 kind: a.kind,
               })),
             })),

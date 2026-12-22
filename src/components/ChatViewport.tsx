@@ -5,8 +5,11 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileSearch,
+  FileSpreadsheet,
   FileText,
   Globe,
+  Loader2,
   Menu,
   Mic,
   MicOff,
@@ -32,6 +35,7 @@ import { PWAInstallButton } from "./PWAInstallButton";
 import { RkLogo } from "./RkLogo";
 
 import { exportMessageToPDF, exportThreadToPDF } from "../utils/pdfGenerator";
+import { consumeIncomingShare } from "../utils/shareTarget";
 
 interface ChatViewportProps {
   thread: ChatThread | null;
@@ -59,15 +63,59 @@ interface ChatViewportProps {
   onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
 }
 
-function readFileAsAttachment(file: File): Promise<ChatAttachment | null> {
-  return new Promise((resolve) => {
-    const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const PARSED_DOC_EXTENSIONS = new Set([
+  "pdf",
+  "xlsx",
+  "xls",
+  "xlsm",
+  "xlsb",
+  "ods",
+  "csv",
+  "tsv",
+  "docx",
+  "doc",
+  "rtf",
+]);
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
+
+function readAsPlainText(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+    reader.readAsText(file);
+  });
+}
+
+async function readFileAsAttachment(
+  file: File
+): Promise<{ attachment?: ChatAttachment; error?: string }> {
+  const id = `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  if (file.size > 18 * 1024 * 1024) {
+    return { error: `"${file.name}" exceeds the 18 MB file limit.` };
+  }
+
+  try {
     if (file.type.startsWith("image/")) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = typeof reader.result === "string" ? reader.result : "";
-        const base64 = result.includes(",") ? result.split(",")[1] : result;
-        resolve({
+      const result = await readAsDataUrl(file);
+      const base64 = result.includes(",") ? result.split(",")[1] : result;
+      return {
+        attachment: {
           id,
           name: file.name,
           mimeType: file.type,
@@ -75,28 +123,82 @@ function readFileAsAttachment(file: File): Promise<ChatAttachment | null> {
           kind: "image",
           data: base64,
           previewUrl: result,
-        });
+          metaLabel: `Image · ${formatBytes(file.size)}`,
+        },
       };
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(file);
-      return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = typeof reader.result === "string" ? reader.result : "";
-      resolve({
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    const mime = (file.type || "").toLowerCase();
+    const isRichDoc =
+      PARSED_DOC_EXTENSIONS.has(ext) ||
+      mime === "application/pdf" ||
+      mime.includes("spreadsheet") ||
+      mime.includes("excel") ||
+      mime.includes("wordprocessingml") ||
+      mime === "application/msword" ||
+      mime === "application/rtf";
+
+    if (isRichDoc) {
+      const dataUrl = await readAsDataUrl(file);
+      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+      const res = await fetch("/api/parse-file", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: file.name,
+          mimeType: file.type,
+          dataBase64: base64,
+        }),
+      });
+
+      if (!res.ok) {
+        const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+        return {
+          error: errPayload.error || `Unable to read "${file.name}".`,
+        };
+      }
+
+      const parsed = (await res.json()) as {
+        kind: "text" | "document";
+        extractedText: string;
+        metaLabel: string;
+        isScannedPdf?: boolean;
+      };
+
+      return {
+        attachment: {
+          id,
+          name: file.name,
+          mimeType: file.type || "application/octet-stream",
+          size: file.size,
+          kind: parsed.kind,
+          data: parsed.extractedText,
+          rawBase64:
+            parsed.isScannedPdf && base64.length < 10_000_000 ? base64 : undefined,
+          metaLabel: parsed.metaLabel,
+        },
+      };
+    }
+
+    const text = await readAsPlainText(file);
+    const lines = text ? text.split("\n").length : 0;
+    return {
+      attachment: {
         id,
         name: file.name,
         mimeType: file.type || "text/plain",
         size: file.size,
         kind: "text",
         data: text,
-      });
+        metaLabel: `${ext ? ext.toUpperCase() : "Text"} · ${lines} lines`,
+      },
     };
-    reader.onerror = () => resolve(null);
-    reader.readAsText(file);
-  });
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message : `Failed to read "${file.name}".`,
+    };
+  }
 }
 
 export const ChatViewport: React.FC<ChatViewportProps> = ({
@@ -125,6 +227,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [downloadedPdfId, setDownloadedPdfId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isReadingFiles, setIsReadingFiles] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [sharedNotice, setSharedNotice] = useState<string | null>(null);
 
   const handleDownloadMessagePDF = (msg: ChatMessage) => {
     exportMessageToPDF(msg, thread?.title || "Rk Ai Response");
@@ -178,13 +283,78 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     };
   }, []);
 
-  const handleFiles = async (fileList: FileList | null) => {
+  const handleFiles = async (fileList: FileList | File[] | null) => {
     if (!fileList || fileList.length === 0) return;
-    const files = Array.from(fileList).slice(0, 4);
-    const parsed = await Promise.all(files.map(readFileAsAttachment));
-    const valid = parsed.filter((a): a is ChatAttachment => a !== null);
-    if (valid.length > 0) {
-      setAttachments((prev) => [...prev, ...valid].slice(0, 4));
+    setFileError(null);
+    setIsReadingFiles(true);
+    try {
+      const files = Array.from(fileList).slice(0, 4);
+      const results = await Promise.all(files.map(readFileAsAttachment));
+      const valid = results
+        .map((r) => r.attachment)
+        .filter((a): a is ChatAttachment => Boolean(a));
+      const firstErr = results.find((r) => r.error)?.error;
+      if (firstErr) {
+        setFileError(firstErr);
+      }
+      if (valid.length > 0) {
+        setAttachments((prev) => [...prev, ...valid].slice(0, 4));
+      }
+    } finally {
+      setIsReadingFiles(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    const checkShare = async () => {
+      const shared = await consumeIncomingShare();
+      if (!active || !shared) return;
+
+      const textParts = [shared.title, shared.text, shared.url].filter(Boolean);
+      if (textParts.length > 0) {
+        const formattedText =
+          shared.files.length > 0
+            ? textParts.join("\n")
+            : `Read and explain this shared content:\n\n${textParts.join("\n")}`;
+        setDraft((prev) => (prev ? `${prev}\n\n${formattedText}` : formattedText));
+      }
+
+      if (shared.files.length > 0) {
+        await handleFiles(shared.files);
+      }
+
+      setSharedNotice(
+        shared.files.length > 0
+          ? `Opened from Share Tray (${shared.files.length} ${shared.files.length === 1 ? "file" : "files"} attached)`
+          : "Opened from Share Tray"
+      );
+      textareaRef.current?.focus();
+    };
+
+    void checkShare();
+    const onFocus = () => {
+      void checkShare();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", onFocus);
+    };
+  }, []);
+
+  const handleExplainAttached = () => {
+    if (isGenerating || attachments.length === 0 || !isOnline) return;
+    if (isListening) stopSpeech();
+    const promptToSend =
+      draft.trim() ||
+      "Read the attached file(s) thoroughly and explain all details, structure, key figures, tables, and takeaways clearly.";
+    onSendMessage(promptToSend, attachments);
+    setDraft("");
+    setAttachments([]);
+    setSharedNotice(null);
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
     }
   };
 
@@ -197,6 +367,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     onSendMessage(trimmed, attachments);
     setDraft("");
     setAttachments([]);
+    setSharedNotice(null);
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
@@ -237,8 +408,10 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       }
     }
     if (imageFiles.length > 0) {
-      const parsed = await Promise.all(imageFiles.map(readFileAsAttachment));
-      const valid = parsed.filter((a): a is ChatAttachment => a !== null);
+      const results = await Promise.all(imageFiles.map(readFileAsAttachment));
+      const valid = results
+        .map((r) => r.attachment)
+        .filter((a): a is ChatAttachment => Boolean(a));
       if (valid.length > 0) {
         setAttachments((prev) => [...prev, ...valid].slice(0, 4));
       }
@@ -353,7 +526,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       {isDragging && (
         <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-accent-soft backdrop-blur-xs border-2 border-dashed border-accent m-3 rounded-2xl">
           <div className="rounded-xl bg-surface px-5 py-3 text-sm font-medium text-ink-strong shadow-lg border border-line">
-            Drop images or text files to attach to Rk Ai
+            Drop PDF, Excel, Word, Images, or code files to read &amp; explain
           </div>
         </div>
       )}
@@ -414,30 +587,42 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   Open Studio &rarr;
                 </button>
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-2.5 text-center hover:border-accent hover:bg-surface-hover transition cursor-pointer"
+                >
+                  <FileSearch className="w-5 h-5 text-accent-text" />
+                  <span className="text-xs font-medium text-ink-strong">Read Any File</span>
+                  <span className="text-[10px] text-ink-muted leading-tight">PDF, Excel, Word, Img</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => onOpenStudio?.("image")}
                   className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-2.5 text-center hover:border-accent hover:bg-surface-hover transition cursor-pointer"
                 >
-                  <span className="text-lg">🎨</span>
+                  <span className="text-lg leading-none">🎨</span>
                   <span className="text-xs font-medium text-ink-strong">Create Image</span>
+                  <span className="text-[10px] text-ink-muted leading-tight">Free AI Art</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenStudio?.("video")}
                   className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-2.5 text-center hover:border-accent hover:bg-surface-hover transition cursor-pointer"
                 >
-                  <span className="text-lg">🎬</span>
+                  <span className="text-lg leading-none">🎬</span>
                   <span className="text-xs font-medium text-ink-strong">Create Video</span>
+                  <span className="text-[10px] text-ink-muted leading-tight">Motion Studio</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenStudio?.("pdf")}
                   className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-2.5 text-center hover:border-accent hover:bg-surface-hover transition cursor-pointer"
                 >
-                  <span className="text-lg">📄</span>
+                  <span className="text-lg leading-none">📄</span>
                   <span className="text-xs font-medium text-ink-strong">Create PDF</span>
+                  <span className="text-[10px] text-ink-muted leading-tight">Styled Export</span>
                 </button>
               </div>
             </div>
@@ -489,10 +674,23 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                             ) : (
                               <div
                                 key={att.id}
-                                className="flex items-center gap-1.5 rounded-lg bg-bubble-chip px-2.5 py-1.5 text-xs text-white"
+                                className="flex items-center gap-2 rounded-lg bg-bubble-chip px-2.5 py-1.5 text-xs text-white"
                               >
-                                <FileText className="w-3.5 h-3.5 shrink-0" />
-                                <span className="truncate max-w-[160px]">{att.name}</span>
+                                {/\.xlsx?$|\.csv$|\.ods$/i.test(att.name) ? (
+                                  <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+                                ) : (
+                                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                                )}
+                                <div className="min-w-0">
+                                  <div className="truncate max-w-[170px] font-medium">
+                                    {att.name}
+                                  </div>
+                                  {att.metaLabel && (
+                                    <div className="text-[10px] opacity-80 truncate">
+                                      {att.metaLabel}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
                             )
                           )}
@@ -670,39 +868,97 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           onSubmit={handleSubmit}
           className="mx-auto max-w-3xl rounded-2xl border border-line bg-surface shadow-sm focus-within:border-accent transition-colors"
         >
-          {/* Attachment Previews */}
-          {attachments.length > 0 && (
-            <div className="flex flex-wrap gap-2 px-3.5 pt-3">
-              {attachments.map((att) => (
-                <div
-                  key={att.id}
-                  className="relative flex items-center gap-2 rounded-xl border border-line bg-surface-raised p-1.5 pr-7"
-                >
-                  {att.kind === "image" && att.previewUrl ? (
-                    <img
-                      src={att.previewUrl}
-                      alt={att.name}
-                      referrerPolicy="no-referrer"
-                      className="h-10 w-10 rounded-lg object-cover"
-                    />
-                  ) : (
-                    <FileText className="w-4 h-4 ml-1 text-accent-text shrink-0" />
-                  )}
-                  <span className="max-w-[140px] truncate text-xs text-ink">
-                    {att.name}
-                  </span>
+          {/* Attachment Previews & Reading Status */}
+          {(attachments.length > 0 || isReadingFiles || fileError || sharedNotice) && (
+            <div className="space-y-2 px-3.5 pt-3">
+              {sharedNotice && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-accent-line bg-accent-soft px-3 py-1.5 text-xs text-accent-text font-medium">
+                  <span>{sharedNotice}</span>
                   <button
                     type="button"
-                    onClick={() =>
-                      setAttachments((prev) => prev.filter((a) => a.id !== att.id))
-                    }
-                    aria-label={`Remove ${att.name}`}
-                    className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-ink-muted hover:text-ink-strong cursor-pointer"
+                    onClick={() => setSharedNotice(null)}
+                    className="p-0.5 hover:opacity-80 cursor-pointer"
+                    aria-label="Dismiss share notice"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
-              ))}
+              )}
+              {fileError && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-600 dark:text-rose-300">
+                  <span>{fileError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setFileError(null)}
+                    className="p-0.5 hover:opacity-80 cursor-pointer"
+                    aria-label="Dismiss error"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {isReadingFiles && (
+                <div className="flex items-center gap-2 text-xs text-ink-muted">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-accent-text" />
+                  <span>Reading document contents...</span>
+                </div>
+              )}
+
+              {attachments.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {attachments.map((att) => (
+                    <div
+                      key={att.id}
+                      className="relative flex items-center gap-2 rounded-xl border border-line bg-surface-raised p-1.5 pr-7"
+                    >
+                      {att.kind === "image" && att.previewUrl ? (
+                        <img
+                          src={att.previewUrl}
+                          alt={att.name}
+                          referrerPolicy="no-referrer"
+                          className="h-9 w-9 rounded-lg object-cover"
+                        />
+                      ) : /\.xlsx?$|\.csv$|\.ods$/i.test(att.name) ? (
+                        <FileSpreadsheet className="w-4 h-4 ml-1 text-emerald-500 shrink-0" />
+                      ) : (
+                        <FileText className="w-4 h-4 ml-1 text-accent-text shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <div className="max-w-[140px] truncate text-xs font-medium text-ink-strong">
+                          {att.name}
+                        </div>
+                        {att.metaLabel && (
+                          <div className="text-[10px] text-ink-muted truncate">
+                            {att.metaLabel}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAttachments((prev) => prev.filter((a) => a.id !== att.id))
+                        }
+                        aria-label={`Remove ${att.name}`}
+                        className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-1 text-ink-muted hover:text-ink-strong cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+
+                  {!isGenerating && !isReadingFiles && isOnline && (
+                    <button
+                      type="button"
+                      onClick={handleExplainAttached}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-accent-soft border border-accent-line px-3 py-2 text-xs font-semibold text-accent-text hover:opacity-90 transition cursor-pointer"
+                    >
+                      <FileSearch className="w-3.5 h-3.5" />
+                      <span>Read &amp; Explain</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -720,7 +976,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             }}
             placeholder={
               isOnline
-                ? `Message ${activePersona.name}...`
+                ? `Message ${activePersona.name} or drop PDF, Excel, Word, Image...`
                 : "Offline — reconnect to send new prompts"
             }
             aria-label="Message input"
@@ -733,7 +989,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept="image/*,.txt,.md,.json,.csv,.ts,.tsx,.js,.jsx,.py,.html,.css"
+                accept="image/*,.pdf,.xlsx,.xls,.xlsm,.xlsb,.ods,.csv,.tsv,.docx,.doc,.rtf,.txt,.md,.json,.xml,.yaml,.yml,.log,.ts,.tsx,.js,.jsx,.py,.html,.css,.sql"
                 onChange={(e) => {
                   handleFiles(e.target.files);
                   e.target.value = "";
@@ -743,11 +999,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                title="Attach image or code file"
-                aria-label="Attach image or file"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer"
+                title="Upload PDF, Excel, Word, Image, or Text file to read & explain"
+                aria-label="Upload PDF, Excel, Word, Image, or Text file"
+                className="min-h-[40px] px-2.5 flex items-center justify-center gap-1.5 rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer"
               >
-                <Paperclip className="w-4 h-4" />
+                <Paperclip className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline text-xs font-medium">Read File</span>
               </button>
 
               <button
