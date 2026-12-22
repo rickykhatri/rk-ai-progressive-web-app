@@ -1,6 +1,15 @@
 export type ModelId = "gemini-3.5-flash-lite" | "gemini-helium" | "gemini-4-hydrogen";
 export type ThinkingLevel = "low" | "medium" | "high";
-export type ThemePreference = "dark" | "light" | "cyber" | "emerald" | "sunset";
+export type ThemePreference =
+  | "dark"
+  | "light"
+  | "obsidian"
+  | "sepia"
+  | "nord"
+  | "amethyst"
+  | "cyber"
+  | "emerald"
+  | "sunset";
 
 export interface ChatAttachment {
   id: string;

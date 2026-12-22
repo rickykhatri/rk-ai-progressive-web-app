@@ -88,6 +88,122 @@
     --rk-logo-b: #2563EB;
   }
 
+  /* 1. Obsidian Black (True OLED Black, zero eye strain in dark rooms) */
+  html.obsidian {
+    color-scheme: dark;
+    --rk-canvas: #000000;
+    --rk-sidebar: #080808;
+    --rk-surface: #121212;
+    --rk-surface-raised: #1A1A1A;
+    --rk-surface-hover: #242424;
+    --rk-border: #222222;
+    --rk-border-strong: #333333;
+    --rk-text: #E4E4E7;
+    --rk-text-strong: #FAFAFA;
+    --rk-text-muted: #A1A1AA;
+    --rk-accent: #3B82F6;
+    --rk-accent-hover: #2563EB;
+    --rk-accent-text: #60A5FA;
+    --rk-accent-soft: rgba(59, 130, 246, 0.15);
+    --rk-accent-border: rgba(96, 165, 250, 0.40);
+    --rk-bubble-bg: #2563EB;
+    --rk-bubble-text: #FFFFFF;
+    --rk-bubble-chip: rgba(37, 99, 235, 0.85);
+    --rk-code-bg: #050505;
+    --rk-code-header: #101010;
+    --rk-code-inline: #1F1F1F;
+    --rk-header-bg: rgba(0, 0, 0, 0.92);
+    --rk-logo-a: #1D4ED8;
+    --rk-logo-b: #3B82F6;
+  }
+
+  /* 2. Warm Sepia (Paper-like comfort for long reading & writing sessions) */
+  html.sepia {
+    color-scheme: light;
+    --rk-canvas: #FBF0D9;
+    --rk-sidebar: #F4E5C7;
+    --rk-surface: #FFFBF0;
+    --rk-surface-raised: #F1E1BE;
+    --rk-surface-hover: #EAD4A8;
+    --rk-border: #E3CEAA;
+    --rk-border-strong: #D1B88C;
+    --rk-text: #433422;
+    --rk-text-strong: #2C2114;
+    --rk-text-muted: #846F55;
+    --rk-accent: #B45309;
+    --rk-accent-hover: #92400E;
+    --rk-accent-text: #B45309;
+    --rk-accent-soft: rgba(180, 83, 9, 0.12);
+    --rk-accent-border: rgba(180, 83, 9, 0.35);
+    --rk-bubble-bg: #B45309;
+    --rk-bubble-text: #FFFBEB;
+    --rk-bubble-chip: rgba(146, 64, 14, 0.85);
+    --rk-code-bg: #F5E6CC;
+    --rk-code-header: #ECD8B2;
+    --rk-code-inline: #E4CC9F;
+    --rk-header-bg: rgba(251, 240, 217, 0.92);
+    --rk-logo-a: #92400E;
+    --rk-logo-b: #D97706;
+  }
+
+  /* 3. Nord Professional (Renowned Scandinavian cool-slate palette, ultra crisp) */
+  html.nord {
+    color-scheme: dark;
+    --rk-canvas: #2E3440;
+    --rk-sidebar: #272C38;
+    --rk-surface: #3B4252;
+    --rk-surface-raised: #434C5E;
+    --rk-surface-hover: #4C566A;
+    --rk-border: #4C566A;
+    --rk-border-strong: #616E88;
+    --rk-text: #ECEFF4;
+    --rk-text-strong: #FFFFFF;
+    --rk-text-muted: #D8DEE9;
+    --rk-accent: #88C0D0;
+    --rk-accent-hover: #81A1C1;
+    --rk-accent-text: #88C0D0;
+    --rk-accent-soft: rgba(136, 192, 208, 0.16);
+    --rk-accent-border: rgba(136, 192, 208, 0.40);
+    --rk-bubble-bg: #5E81AC;
+    --rk-bubble-text: #ECEFF4;
+    --rk-bubble-chip: rgba(76, 114, 153, 0.85);
+    --rk-code-bg: #242933;
+    --rk-code-header: #2E3440;
+    --rk-code-inline: #434C5E;
+    --rk-header-bg: rgba(46, 52, 64, 0.92);
+    --rk-logo-a: #5E81AC;
+    --rk-logo-b: #88C0D0;
+  }
+
+  /* 4. Amethyst Pro (Deep executive purple slate, luxurious and gentle on eyes) */
+  html.amethyst {
+    color-scheme: dark;
+    --rk-canvas: #120E1C;
+    --rk-sidebar: #191326;
+    --rk-surface: #221A33;
+    --rk-surface-raised: #2B2142;
+    --rk-surface-hover: #362954;
+    --rk-border: #382A57;
+    --rk-border-strong: #4F3C7B;
+    --rk-text: #F3E8FF;
+    --rk-text-strong: #FAF5FF;
+    --rk-text-muted: #C084FC;
+    --rk-accent: #A855F7;
+    --rk-accent-hover: #9333EA;
+    --rk-accent-text: #C084FC;
+    --rk-accent-soft: rgba(168, 85, 247, 0.16);
+    --rk-accent-border: rgba(192, 132, 252, 0.40);
+    --rk-bubble-bg: #9333EA;
+    --rk-bubble-text: #FAF5FF;
+    --rk-bubble-chip: rgba(126, 34, 206, 0.85);
+    --rk-code-bg: #0C0914;
+    --rk-code-header: #1B132B;
+    --rk-code-inline: #2E2247;
+    --rk-header-bg: rgba(18, 14, 28, 0.92);
+    --rk-logo-a: #7E22CE;
+    --rk-logo-b: #C084FC;
+  }
+
   html.cyber {
     color-scheme: dark;
     --rk-canvas: #050A14;
