@@ -8,6 +8,7 @@ import { MediaStudioModal } from "./components/MediaStudioModal";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
+import { exportThreadToPDF } from "./utils/pdfGenerator";
 import type {
   AssistantPersona,
   ChatAttachment,
@@ -506,6 +507,15 @@ export default function App() {
     [threads]
   );
 
+  const handleExportThreadPDF = useCallback(
+    (id: string) => {
+      const target = threads.find((t) => t.id === id);
+      if (!target) return;
+      exportThreadToPDF(target);
+    },
+    [threads]
+  );
+
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-canvas text-ink transition-colors duration-200">
       <Sidebar
@@ -535,6 +545,7 @@ export default function App() {
           )
         }
         onExportThread={handleExportThread}
+        onExportThreadPDF={handleExportThreadPDF}
         onOpenAssistants={() => setAssistantsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenStudio={handleOpenStudio}

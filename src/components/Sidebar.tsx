@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import {
   Check,
   Download,
+  FileText,
   Pencil,
   Pin,
   Plus,
@@ -27,6 +28,7 @@ interface SidebarProps {
   onTogglePin: (id: string) => void;
   onRenameThread: (id: string, title: string) => void;
   onExportThread: (id: string) => void;
+  onExportThreadPDF?: (id: string) => void;
   onOpenAssistants: () => void;
   onOpenSettings: () => void;
   onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
@@ -54,6 +56,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onTogglePin,
   onRenameThread,
   onExportThread,
+  onExportThreadPDF,
   onOpenAssistants,
   onOpenSettings,
   onOpenStudio,
@@ -165,6 +168,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <Pencil className="w-3.5 h-3.5" />
               </button>
+              {onExportThreadPDF && (
+                <button
+                  type="button"
+                  onClick={() => onExportThreadPDF(thread.id)}
+                  title="Download chat as PDF"
+                  aria-label="Download chat as PDF"
+                  className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-ink-muted hover:text-accent-text hover:bg-surface-hover transition cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-accent-text" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onExportThread(thread.id)}

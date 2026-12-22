@@ -49,10 +49,10 @@ export const STARTER_PROMPTS: StarterPrompt[] = [
   },
   {
     id: "prompt-search",
-    title: "Research latest developments",
-    subtitle: "Live web search with verified source citations",
+    title: "Live Real-Time Data (Free)",
+    subtitle: "Live news, weather, crypto & events with citations",
     prompt:
-      "What are the most important web platform and PWA capabilities supported across iOS Safari and Android Chrome right now?",
+      "What are the top breaking global news headlines, current tech updates, and financial market trends today?",
     personaId: "general",
     useSearch: true,
   },
@@ -66,10 +66,10 @@ export const STARTER_PROMPTS: StarterPrompt[] = [
   },
   {
     id: "prompt-write",
-    title: "Draft or polish messaging",
-    subtitle: "Sharp executive summary or release notes",
+    title: "Executive Report & PDF",
+    subtitle: "Professional document ready to download as PDF",
     prompt:
-      "Write a concise, engaging product launch announcement for Rk Ai, a fast mobile-ready AI chat Progressive Web App.",
+      "Draft a structured executive proposal for a modern AI Progressive Web App with milestones, architecture, and benefits, formatted as a printable report.",
     personaId: "writer",
   },
 ];

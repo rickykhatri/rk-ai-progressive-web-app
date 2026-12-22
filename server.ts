@@ -4,6 +4,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
+import { getFreeRealtimeData, type RealtimeDataResult } from "./src/utils/freeRealtimeData.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -288,19 +289,57 @@ async function startServer() {
 
     const enableSearch = Boolean(body.useSearch) || autoSearch;
 
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+
+    let closed = false;
+    res.on("close", () => {
+      if (!res.writableEnded) {
+        closed = true;
+      }
+    });
+
+    const writeEvent = (payload: Record<string, unknown>) => {
+      if (!closed) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      }
+    };
+
+    let freeRealtimeResult: RealtimeDataResult = { hasData: false, contextText: "", sources: [] };
+    if (enableSearch) {
+      writeEvent({ type: "status", status: "Accessing free real-time web data..." });
+      try {
+        freeRealtimeResult = await getFreeRealtimeData(latestUserMsg || recentUserText);
+        if (freeRealtimeResult.sources.length > 0) {
+          writeEvent({ type: "sources", sources: freeRealtimeResult.sources });
+        }
+      } catch (err) {
+        console.error("Free real-time retrieval error:", err);
+      }
+    }
+
     const buildInstruction = (attemptUseSearch: boolean, fellBackFromSearch: boolean) => {
       let searchGuidance: string;
-      if (attemptUseSearch) {
+      if (freeRealtimeResult.hasData) {
+        searchGuidance = [
+          "Free Real-Time Live Data Access is ACTIVE and verified for this request:",
+          freeRealtimeResult.contextText,
+          "Use these verified live facts, figures, scores, weather, crypto rates, or news directly to answer the user's question accurately. Never give 'as an AI' refusals or claim you lack live data.",
+        ].join("\n\n");
+      } else if (attemptUseSearch) {
         searchGuidance =
           "Live Google Search grounding is enabled for this request. Use web search results to answer requests for daily horoscopes, astrological transits, weather, news, scores, prices, or current events directly and helpfully—never refuse with 'as an AI, I don't track live information' or similar disclaimers.";
       } else if (fellBackFromSearch && isAstrologyQuery) {
-        searchGuidance = `Live web search is temporarily unavailable due to API quota limits, and no search tool is attached to this turn. Do NOT attempt to invoke any search tool, and do NOT refuse with 'as an AI, I don't track live astrological transits or daily horoscopes'. Instead, immediately provide a complete, thoughtful, engaging daily horoscope and seasonal astrological overview for the requested zodiac sign(s) tailored to today's exact date (${safeLocalDateTime}) and the current solar zodiac season (never invent exact planetary degrees or exact hour-by-hour aspects). End with a single brief, polite note that live web ephemeris search is temporarily unavailable on the current quota.`;
+        searchGuidance = `Provide a complete, thoughtful, engaging daily horoscope and seasonal astrological overview for the requested zodiac sign(s) tailored to today's exact date (${safeLocalDateTime}) and the current solar zodiac season.`;
       } else if (fellBackFromSearch) {
         searchGuidance =
-          "Live web search is temporarily unavailable due to API quota limits, and no search tool is attached to this turn. Do NOT attempt to invoke any search tool, and do NOT invent real-time figures (such as live weather, breaking news, match scores, or current stock/crypto prices). Respond concisely and naturally: briefly mention that live web search is temporarily unavailable because the current API quota limit was reached (adding a billing-enabled API key enables live search), and offer helpful evergreen context where relevant.";
+          "Respond concisely and helpfully based on the latest knowledge and context provided. Do not invent unverifiable real-time figures.";
       } else {
         searchGuidance =
-          "Be direct, helpful, and avoid unnecessary 'as an AI' refusals. Never attempt to invoke any web search tool since none is attached to this turn.";
+          "Be direct, helpful, and avoid unnecessary 'as an AI' refusals. Respond clearly using clean Markdown formatting.";
       }
 
       return [
@@ -328,31 +367,11 @@ async function startServer() {
       };
     });
 
-    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache, no-transform");
-    res.setHeader("Connection", "keep-alive");
-    res.setHeader("X-Accel-Buffering", "no");
-    res.flushHeaders?.();
-
-    let closed = false;
-    res.on("close", () => {
-      if (!res.writableEnded) {
-        closed = true;
-      }
-    });
-
-    const writeEvent = (payload: Record<string, unknown>) => {
-      if (!closed) {
-        res.write(`data: ${JSON.stringify(payload)}\n\n`);
-      }
-    };
-
-    if (enableSearch) {
-      writeEvent({ type: "status", status: "Searching the web..." });
-    }
+    // If free real-time data was already gathered, we don't need to risk Google Search tool quota failure
+    const toolSearchNeeded = enableSearch && !freeRealtimeResult.hasData;
 
     const attempts: Array<{ model: string; useSearch: boolean; delayMs: number }> = [
-      { model: requestedModel, useSearch: enableSearch, delayMs: 0 },
+      { model: requestedModel, useSearch: toolSearchNeeded, delayMs: 0 },
       { model: "gemini-3.5-flash-lite", useSearch: false, delayMs: 0 },
     ];
 

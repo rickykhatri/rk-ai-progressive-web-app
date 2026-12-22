@@ -31,7 +31,7 @@ import { MarkdownRenderer } from "./MarkdownRenderer";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { RkLogo } from "./RkLogo";
 
-import { exportMessageToPDF } from "../utils/pdfGenerator";
+import { exportMessageToPDF, exportThreadToPDF } from "../utils/pdfGenerator";
 
 interface ChatViewportProps {
   thread: ChatThread | null;
@@ -123,7 +123,30 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [downloadedPdfId, setDownloadedPdfId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  const handleDownloadMessagePDF = (msg: ChatMessage) => {
+    exportMessageToPDF(msg, thread?.title || "Rk Ai Response");
+    setDownloadedPdfId(msg.id);
+    setTimeout(() => setDownloadedPdfId(null), 2200);
+  };
+
+  const handleDownloadThreadPDF = () => {
+    if (thread) {
+      exportThreadToPDF(thread);
+    }
+  };
+
+  const handleComposerPDF = () => {
+    if (draft.trim()) {
+      onOpenStudio?.("pdf");
+    } else if (thread && (thread.messages?.length ?? 0) > 0) {
+      exportThreadToPDF(thread);
+    } else {
+      onOpenStudio?.("pdf");
+    }
+  };
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -268,7 +291,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               {useSearch && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>Web Search</span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">Free Live Web</span>
                 </>
               )}
             </div>
@@ -290,16 +313,29 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             <PWAInstallButton compact />
           </div>
           {thread && messages.length > 0 ? (
-            <button
-              type="button"
-              onClick={onExportCurrent}
-              title="Export chat as Markdown"
-              aria-label="Export chat as Markdown"
-              className="min-h-[40px] min-w-[40px] sm:px-3 flex items-center justify-center gap-1.5 rounded-xl border border-line bg-surface text-xs font-medium text-ink hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">Export</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleDownloadThreadPDF}
+                title="Download conversation as PDF"
+                aria-label="Download conversation as PDF"
+                className="min-h-[40px] px-3 flex items-center justify-center gap-1.5 rounded-xl border border-line bg-surface text-xs font-semibold text-ink-strong hover:bg-surface-hover hover:border-accent-line transition cursor-pointer whitespace-nowrap shadow-2xs"
+              >
+                <FileText className="w-4 h-4 text-accent-text shrink-0" />
+                <span>PDF</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onExportCurrent}
+                title="Export chat as Markdown"
+                aria-label="Export chat as Markdown"
+                className="min-h-[40px] px-2.5 flex items-center justify-center gap-1 rounded-xl border border-line bg-surface text-xs font-medium text-ink-muted hover:text-ink-strong hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">MD</span>
+              </button>
+            </div>
           ) : (
             <button
               type="button"
@@ -492,7 +528,25 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         {msg.error}
                       </div>
                     ) : msg.text ? (
-                      <MarkdownRenderer content={msg.text} />
+                      <>
+                        <MarkdownRenderer content={msg.text} />
+                        {msg.text.length > 200 && !(isGenerating && isLastAssistant) && (
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-raised/40 px-3 py-2 text-xs">
+                            <div className="flex items-center gap-2 text-ink-strong">
+                              <FileText className="w-4 h-4 text-accent-text shrink-0" />
+                              <span className="font-medium">Ready to download or print as PDF</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadMessagePDF(msg)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:border-accent-line hover:text-accent-text border border-line transition cursor-pointer shadow-2xs"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Save PDF</span>
+                            </button>
+                          </div>
+                        )}
+                      </>
                     ) : isGenerating && isLastAssistant ? (
                       <div className="flex items-center gap-2 py-2 text-sm text-ink-muted">
                         <span>{streamStatus}</span>
@@ -554,7 +608,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                           >
                             {speakingId === msg.id ? (
                               <>
-                                <Square className="w-3 h-3 fill-current text-accent-text" />
+                                <Square className="w-3.5 h-3.5 fill-current text-accent-text" />
                                 <span>Stop</span>
                               </>
                             ) : (
@@ -568,12 +622,25 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
 
                         <button
                           type="button"
-                          onClick={() => exportMessageToPDF(msg, thread?.title || "Rk Ai")}
-                          className="min-h-[34px] flex items-center gap-1.5 rounded-lg px-2 text-xs text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer"
-                          title="Download this answer as PDF"
+                          onClick={() => handleDownloadMessagePDF(msg)}
+                          className={`min-h-[34px] flex items-center gap-1.5 rounded-lg px-2 text-xs transition cursor-pointer ${
+                            downloadedPdfId === msg.id
+                              ? "text-emerald-500 font-medium"
+                              : "text-ink-muted hover:bg-surface-hover hover:text-ink-strong"
+                          }`}
+                          title="Download this answer as formatted PDF"
                         >
-                          <FileText className="w-3.5 h-3.5" />
-                          <span>PDF</span>
+                          {downloadedPdfId === msg.id ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-500" />
+                              <span>Downloaded PDF</span>
+                            </>
+                          ) : (
+                            <>
+                              <FileText className="w-3.5 h-3.5 text-accent-text" />
+                              <span>PDF</span>
+                            </>
+                          )}
                         </button>
 
                         {isLastAssistant && (
@@ -686,15 +753,25 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               <button
                 type="button"
                 onClick={onToggleSearch}
-                title="Toggle live Google Search grounding"
+                title="Toggle 100% Free Live Real-Time Web Data Access"
                 className={`min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
                   useSearch
-                    ? "bg-accent-soft text-accent-text border border-accent-line"
+                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 font-semibold"
                     : "text-ink-muted hover:bg-surface-hover hover:text-ink-strong"
                 }`}
               >
                 <Globe className="w-3.5 h-3.5 shrink-0" />
-                <span>Search</span>
+                <span>Live Web</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleComposerPDF}
+                title="Create a PDF document or download current chat as PDF"
+                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap"
+              >
+                <FileText className="w-3.5 h-3.5 text-accent-text shrink-0" />
+                <span>PDF</span>
               </button>
 
               <div
