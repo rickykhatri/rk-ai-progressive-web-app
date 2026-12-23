@@ -11,6 +11,7 @@ import {
   Search,
   Settings,
   Sparkles,
+  Ticket,
   Trash2,
   X,
 } from "lucide-react";
@@ -37,6 +38,7 @@ interface SidebarProps {
   onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
   onOpenGoogleSearch?: () => void;
   onOpenEventsAlarms?: (tab?: "alarms" | "events") => void;
+  onOpenBooking?: (tab?: "railways" | "bus" | "flights" | "hotels") => void;
   activeAlarmCount?: number;
 }
 
@@ -68,6 +70,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenStudio,
   onOpenGoogleSearch,
   onOpenEventsAlarms,
+  onOpenBooking,
   activeAlarmCount = 0,
 }) => {
   const { openLink } = useInAppBrowser();
@@ -309,17 +312,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="border-t border-line p-3 space-y-2 pb-safe">
           <PWAInstallButton />
 
-          <button
-            type="button"
-            onClick={() => {
-              onOpenStudio?.();
-              onClose();
-            }}
-            className="flex w-full min-h-[42px] items-center justify-center gap-2 rounded-xl border border-accent-line bg-accent-soft px-3 text-xs font-semibold text-accent-text hover:bg-accent-soft/80 active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
-          >
-            <Sparkles className="w-3.5 h-3.5 shrink-0" />
-            <span>Creation Studio</span>
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenStudio?.();
+                onClose();
+              }}
+              className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-accent-line bg-accent-soft px-2.5 text-xs font-semibold text-accent-text hover:bg-accent-soft/80 active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>Studio</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onOpenBooking?.();
+                onClose();
+              }}
+              className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 text-xs font-semibold text-ink-strong hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
+            >
+              <Ticket className="w-3.5 h-3.5 text-accent-text shrink-0" />
+              <span>Booking</span>
+            </button>
+          </div>
 
           <div className="grid grid-cols-2 gap-2">
             <button

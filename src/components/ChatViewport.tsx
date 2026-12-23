@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   AlarmClock,
   ArrowUp,
+  BedDouble,
+  Bus,
   Check,
   Copy,
   Download,
@@ -17,12 +19,15 @@ import {
   Mic,
   MicOff,
   Paperclip,
+  Plane,
   Plug,
   Plus,
   RefreshCw,
   Search,
   Sparkles,
   Square,
+  Ticket,
+  TrainFront,
   Volume2,
   X,
 } from "lucide-react";
@@ -40,6 +45,7 @@ import { useInAppBrowser } from "./InAppBrowserModal";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { RkLogo } from "./RkLogo";
 
+import { detectBookingIntent, type BookingPrefill } from "../data/bookingData";
 import { exportMessageToPDF, exportThreadToPDF } from "../utils/pdfGenerator";
 import { consumeIncomingShare } from "../utils/shareTarget";
 
@@ -71,6 +77,7 @@ interface ChatViewportProps {
   onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
   onOpenGoogleSearch?: (initialQuery?: string) => void;
   onOpenEventsAlarms?: (tab?: "alarms" | "events") => void;
+  onOpenBooking?: (prefill?: BookingPrefill) => void;
   activeAlarmCount?: number;
 }
 
@@ -235,6 +242,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   onOpenStudio,
   onOpenGoogleSearch,
   onOpenEventsAlarms,
+  onOpenBooking,
   activeAlarmCount = 0,
 }) => {
   const { openLink } = useInAppBrowser();
@@ -750,6 +758,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 );
               }
 
+              const prevUserMsg = idx > 0 && messages[idx - 1].role === "user" ? messages[idx - 1] : null;
+              const detectedBooking = prevUserMsg ? detectBookingIntent(prevUserMsg.text) : null;
+
               return (
                 <div key={msg.id} className="flex items-start gap-3 sm:gap-4">
                   <div className="mt-0.5 shrink-0">
@@ -799,6 +810,79 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         <span className="inline-block h-1.5 w-1.5 rounded-full bg-accent animate-bounce" />
                       </div>
                     ) : null}
+
+                    {/* Smart Travel Booking Card when user asks about railways, bus, flights, or hotels */}
+                    {detectedBooking && onOpenBooking && (() => {
+                      const tab = detectedBooking.tab;
+                      const Icon =
+                        tab === "railways"
+                          ? TrainFront
+                          : tab === "bus"
+                            ? Bus
+                            : tab === "hotels"
+                              ? BedDouble
+                              : Plane;
+                      const fromVal = detectedBooking.from || detectedBooking.flight?.from;
+                      const toVal = detectedBooking.to || detectedBooking.flight?.to;
+                      const titleText =
+                        tab === "hotels"
+                          ? detectedBooking.destination
+                            ? `Find hotels in ${detectedBooking.destination}`
+                            : "Search & Book Hotels & Stays"
+                          : tab === "railways"
+                            ? fromVal && toVal
+                              ? `Book train: ${fromVal} → ${toVal}`
+                              : "Search & Book Railway Tickets"
+                            : tab === "bus"
+                              ? fromVal && toVal
+                                ? `Book bus: ${fromVal} → ${toVal}`
+                                : "Search & Book Bus Tickets"
+                              : fromVal && toVal
+                                ? `Book flight: ${fromVal} → ${toVal}`
+                                : "Search & Book Flight Tickets";
+                      const subText =
+                        tab === "railways"
+                          ? "Check IRCTC, ConfirmTkt, ixigo Trains, RailYatri & more in app"
+                          : tab === "bus"
+                            ? "Compare routes on redBus, AbhiBus, MakeMyTrip, Goibibo & FlixBus"
+                            : tab === "hotels"
+                              ? "Compare stays on Google Hotels, Booking.com, Agoda & MakeMyTrip"
+                              : "Compare fares on Google Flights, Skyscanner, Kayak & MakeMyTrip";
+                      const btnLabel =
+                        tab === "railways"
+                          ? "Open Railways"
+                          : tab === "bus"
+                            ? "Open Bus"
+                            : tab === "hotels"
+                              ? "Open Hotels"
+                              : "Open Flights";
+
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent-line bg-accent-soft/60 px-4 py-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-white shrink-0">
+                              <Icon className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-ink-strong truncate">
+                                {titleText}
+                              </div>
+                              <div className="text-[11px] text-ink-muted truncate">
+                                {subText}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onOpenBooking(detectedBooking)}
+                            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 text-xs font-semibold text-white hover:bg-accent-hover active:scale-[0.98] transition cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            <Icon className="w-3.5 h-3.5" />
+                            <span>{btnLabel}</span>
+                          </button>
+                        </div>
+                      );
+                    })()}
 
                     {/* Grounded Web Sources */}
                     {msg.sources && msg.sources.length > 0 && (
@@ -1096,6 +1180,17 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     {activeAlarmCount}
                   </span>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenBooking?.(detectBookingIntent(draft) ?? undefined)}
+                title="Booking: Railways, Bus, Flights & Hotels"
+                aria-label="Open Booking Window"
+                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Ticket className="w-3.5 h-3.5 text-accent-text shrink-0" />
+                <span>Booking</span>
               </button>
 
               <button

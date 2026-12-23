@@ -8,8 +8,10 @@ import {
   AlarmRingingOverlay,
   EventsAlarmsModal,
 } from "./components/EventsAlarmsModal";
+import { BookingModal } from "./components/BookingModal";
 import { GoogleSearchModal } from "./components/GoogleSearchModal";
 import { InAppBrowserProvider } from "./components/InAppBrowserModal";
+import type { BookingPrefill } from "./data/bookingData";
 import { MediaStudioModal } from "./components/MediaStudioModal";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { SettingsModal } from "./components/SettingsModal";
@@ -100,6 +102,8 @@ export default function App() {
   const [googleSearchQuery, setGoogleSearchQuery] = useState("");
   const [eventsAlarmsOpen, setEventsAlarmsOpen] = useState(false);
   const [eventsAlarmsTab, setEventsAlarmsTab] = useState<"alarms" | "events">("alarms");
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [bookingPrefill, setBookingPrefill] = useState<BookingPrefill | null>(null);
   const [ringingAlarm, setRingingAlarm] = useState<AlarmItem | null>(null);
   const [studioTab, setStudioTab] = useState<"image" | "video" | "pdf">("image");
   const [isGenerating, setIsGenerating] = useState(false);
@@ -737,6 +741,10 @@ export default function App() {
           setGoogleSearchOpen(true);
         }}
         onOpenEventsAlarms={handleOpenEventsAlarms}
+        onOpenBooking={(tab) => {
+          setBookingPrefill(tab ? { tab } : null);
+          setBookingOpen(true);
+        }}
         activeAlarmCount={activeAlarmCount}
       />
 
@@ -774,6 +782,10 @@ export default function App() {
           setGoogleSearchOpen(true);
         }}
         onOpenEventsAlarms={handleOpenEventsAlarms}
+        onOpenBooking={(prefill) => {
+          setBookingPrefill(prefill ?? null);
+          setBookingOpen(true);
+        }}
         activeAlarmCount={activeAlarmCount}
       />
 
@@ -850,6 +862,14 @@ export default function App() {
         onCreateAlarm={handleCreateAlarm}
         onToggleAlarm={handleToggleAlarm}
         onDeleteAlarm={handleDeleteAlarm}
+      />
+
+      <BookingModal
+        isOpen={bookingOpen}
+        onClose={() => setBookingOpen(false)}
+        prefill={bookingPrefill}
+        onCreateAlarm={handleCreateAlarm}
+        onSendToChat={(prompt) => handleSendMessage(prompt, [])}
       />
 
       <AlarmRingingOverlay
