@@ -15,6 +15,7 @@ import {
   Globe,
   Image as ImageIcon,
   Loader2,
+  Mail,
   Menu,
   Mic,
   MicOff,
@@ -46,6 +47,7 @@ import { PWAInstallButton } from "./PWAInstallButton";
 import { RkLogo } from "./RkLogo";
 
 import { detectBookingIntent, type BookingPrefill } from "../data/bookingData";
+import { buildMailtoHref } from "../utils/emailHelper";
 import { exportMessageToPDF, exportThreadToPDF } from "../utils/pdfGenerator";
 import { consumeIncomingShare } from "../utils/shareTarget";
 
@@ -249,6 +251,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedEmailId, setCopiedEmailId] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [downloadedPdfId, setDownloadedPdfId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -405,6 +408,34 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       setTimeout(() => setCopiedId(null), 1600);
     } catch {
       // ignore clipboard errors
+    }
+  };
+
+  const handleCopyEmail = async (msgId: string, content: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(content);
+      } else {
+        throw new Error("Clipboard API unavailable");
+      }
+      setCopiedEmailId(msgId);
+      setTimeout(() => setCopiedEmailId(null), 1800);
+    } catch {
+      try {
+        const el = document.createElement("textarea");
+        el.value = content;
+        el.setAttribute("readonly", "true");
+        el.style.position = "fixed";
+        el.style.opacity = "0";
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand("copy");
+        document.body.removeChild(el);
+        setCopiedEmailId(msgId);
+        setTimeout(() => setCopiedEmailId(null), 1800);
+      } catch {
+        // ignore fallback errors
+      }
     }
   };
 
@@ -760,6 +791,10 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
 
               const prevUserMsg = idx > 0 && messages[idx - 1].role === "user" ? messages[idx - 1] : null;
               const detectedBooking = prevUserMsg ? detectBookingIntent(prevUserMsg.text) : null;
+              const emailInfo =
+                msg.text && !msg.error && !(isGenerating && isLastAssistant)
+                  ? buildMailtoHref(msg.text, thread?.title)
+                  : null;
 
               return (
                 <div key={msg.id} className="flex items-start gap-3 sm:gap-4">
@@ -810,6 +845,58 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         <span className="inline-block h-1.5 w-1.5 rounded-full bg-accent animate-bounce" />
                       </div>
                     ) : null}
+
+                    {/* Smart Email Draft Card when reply contains an email draft */}
+                    {emailInfo?.parsed && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent-line bg-accent-soft/60 px-4 py-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-white shrink-0">
+                            <Mail className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-ink-strong truncate">
+                              {emailInfo.parsed.subject
+                                ? `Email: ${emailInfo.parsed.subject}`
+                                : "Email draft ready"}
+                            </div>
+                            <div className="text-[11px] text-ink-muted truncate">
+                              {emailInfo.parsed.to.length > 0
+                                ? `To: ${emailInfo.parsed.to.join(", ")}`
+                                : "Copy clean email content or open directly in your email app"}
+                              {emailInfo.truncated ? " · Full text via Copy Email" : ""}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopyEmail(msg.id, emailInfo.parsed!.fullText)
+                            }
+                            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink-strong hover:bg-surface-hover hover:border-accent-line active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
+                          >
+                            {copiedEmailId === msg.id ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5 text-accent-text" />
+                                <span>Copy Email</span>
+                              </>
+                            )}
+                          </button>
+                          <a
+                            href={emailInfo.href}
+                            className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 text-xs font-semibold text-white hover:bg-accent-hover active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
+                          >
+                            <Mail className="w-3.5 h-3.5" />
+                            <span>Open Email</span>
+                          </a>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Smart Travel Booking Card when user asks about railways, bus, flights, or hotels */}
                     {detectedBooking && onOpenBooking && (() => {
@@ -913,7 +1000,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
 
                     {/* Message Actions */}
                     {msg.text && !(isGenerating && isLastAssistant) && (
-                      <div className="flex items-center gap-1 pt-0.5">
+                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
                         <button
                           type="button"
                           onClick={() => handleCopyMessage(msg)}
@@ -931,6 +1018,21 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                             </>
                           )}
                         </button>
+
+                        {emailInfo && (
+                          <a
+                            href={emailInfo.href}
+                            title={
+                              emailInfo.parsed
+                                ? "Open this email draft in your email app"
+                                : "Open this message in your email app"
+                            }
+                            className="min-h-[34px] flex items-center gap-1.5 rounded-lg px-2 text-xs text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer"
+                          >
+                            <Mail className="w-3.5 h-3.5 text-accent-text" />
+                            <span>Email</span>
+                          </a>
+                        )}
 
                         {typeof window !== "undefined" && "speechSynthesis" in window && (
                           <button
