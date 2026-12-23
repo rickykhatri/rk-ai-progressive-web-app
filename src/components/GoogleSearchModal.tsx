@@ -1,12 +1,17 @@
-import React, { useEffect, useState } from "react";
-import { ExternalLink, Globe, Loader2, Search, X } from "lucide-react";
-
-interface SearchResultItem {
-  title: string;
-  snippet: string;
-  url: string;
-  publisher?: string;
-}
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Globe,
+  Image as ImageIcon,
+  Loader2,
+  Newspaper,
+  Search,
+  Sparkles,
+  X,
+} from "lucide-react";
+import type { BrowserSearchResponse, ImageSearchResult } from "../utils/webSearchEngine";
 
 interface GoogleSearchModalProps {
   isOpen: boolean;
@@ -15,6 +20,8 @@ interface GoogleSearchModalProps {
   initialQuery?: string;
 }
 
+type SearchTab = "all" | "news" | "images" | "ai";
+
 export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
   isOpen,
   onClose,
@@ -22,268 +29,743 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
   initialQuery = "",
 }) => {
   const [query, setQuery] = useState(initialQuery);
+  const [activeTab, setActiveTab] = useState<SearchTab>("all");
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(-1);
+
   const [isSearching, setIsSearching] = useState(false);
-  const [results, setResults] = useState<SearchResultItem[]>([]);
-  const [aiSummary, setAiSummary] = useState("");
+  const [searchData, setSearchData] = useState<BrowserSearchResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (isOpen && initialQuery.trim()) {
-      setQuery(initialQuery.trim());
-    }
-  }, [isOpen, initialQuery]);
+  const [aiOverview, setAiOverview] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [showAiOverview, setShowAiOverview] = useState(true);
+  const [selectedImage, setSelectedImage] = useState<ImageSearchResult | null>(null);
 
-  if (!isOpen) return null;
+  const suggestAbortRef = useRef<AbortController | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const handleSearch = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const trimmed = query.trim();
+  const runSearch = async (targetQuery: string) => {
+    const trimmed = targetQuery.trim();
     if (!trimmed) return;
 
+    setQuery(trimmed);
+    setShowSuggestions(false);
+    setActiveSuggestionIdx(-1);
     setIsSearching(true);
     setError(null);
-    setResults([]);
-    setAiSummary("");
+    setSelectedImage(null);
+    setAiOverview("");
 
-    try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "gemini-3.5-flash-lite",
-          useSearch: true,
-          messages: [
-            {
-              role: "user",
-              text: `Search the web and provide a comprehensive, clear, structured summary of current information, facts, and latest updates for: "${trimmed}". Also highlight key links and sources.`,
-            },
-          ],
-        }),
+    aiAbortRef.current?.abort();
+    const aiController = new AbortController();
+    aiAbortRef.current = aiController;
+
+    // 1. Instant Browser-Style SERP results (Web, News, Images, Knowledge Panel, Related)
+    const serpPromise = fetch("/api/google-search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: trimmed }),
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          const payload = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(payload.error || "Web search request failed.");
+        }
+        return (await res.json()) as BrowserSearchResponse;
+      })
+      .then((data) => {
+        setSearchData(data);
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : "Failed to complete search.");
+      })
+      .finally(() => {
+        setIsSearching(false);
       });
 
-      if (!res.ok) {
-        throw new Error("Failed to fetch live web search results.");
-      }
+    // 2. Non-blocking AI Overview stream in parallel
+    setAiLoading(true);
+    void (async () => {
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: aiController.signal,
+          body: JSON.stringify({
+            model: "gemini-3.5-flash-lite",
+            useSearch: true,
+            useMcp: false,
+            messages: [
+              {
+                role: "user",
+                text: `Provide a crisp, helpful Google-style AI Overview (2-3 short paragraphs or key bullet points) answering: "${trimmed}"`,
+              },
+            ],
+          }),
+        });
+        if (!res.ok || !res.body) return;
 
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error("No response stream.");
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let textAcc = "";
 
-      const decoder = new TextDecoder();
-      let accumulatedText = "";
-      const collectedSources: SearchResultItem[] = [];
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        const chunk = decoder.decode(value, { stream: true });
-        const lines = chunk.split("\n");
-
-        for (const line of lines) {
-          if (line.startsWith("data: ")) {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const blocks = buffer.split("\n\n");
+          buffer = blocks.pop() ?? "";
+          for (const block of blocks) {
+            const line = block.split("\n").find((l) => l.startsWith("data: "));
+            if (!line) continue;
             try {
-              const data = JSON.parse(line.slice(6)) as {
-                type?: string;
-                text?: string;
-                sources?: Array<{ url: string; title?: string }>;
-                error?: string;
-              };
-
-              if (data.type === "delta" && data.text) {
-                accumulatedText += data.text;
-                setAiSummary(accumulatedText);
-              } else if (data.type === "sources" && Array.isArray(data.sources)) {
-                for (const s of data.sources) {
-                  if (s.url && !collectedSources.some((item) => item.url === s.url)) {
-                    const parsedUrl = new URL(s.url);
-                    collectedSources.push({
-                      title: s.title || parsedUrl.hostname,
-                      snippet: `Source from ${parsedUrl.hostname}`,
-                      url: s.url,
-                      publisher: parsedUrl.hostname,
-                    });
-                  }
-                }
-                setResults([...collectedSources]);
-              } else if (data.type === "error" && data.error) {
-                setError(data.error);
+              const evt = JSON.parse(line.slice(6)) as { type?: string; text?: string };
+              if (evt.type === "delta" && evt.text) {
+                textAcc += evt.text;
+                setAiOverview(textAcc);
               }
             } catch {
-              // ignore parse errors
+              // ignore chunk parse error
             }
           }
         }
+      } catch {
+        // ignore abort / network error for optional AI Overview
+      } finally {
+        setAiLoading(false);
       }
+    })();
 
-      if (collectedSources.length === 0) {
-        collectedSources.push({
-          title: `Google Search: ${trimmed}`,
-          snippet: `Explore live web results and updates for "${trimmed}"`,
-          url: `https://www.google.com/search?q=${encodeURIComponent(trimmed)}`,
-          publisher: "Google Search",
-        });
-        setResults(collectedSources);
+    await serpPromise;
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      if (initialQuery.trim()) {
+        setQuery(initialQuery.trim());
+        void runSearch(initialQuery.trim());
+      } else {
+        setTimeout(() => inputRef.current?.focus(), 60);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Search failed.");
-    } finally {
-      setIsSearching(false);
+    } else {
+      aiAbortRef.current?.abort();
+      suggestAbortRef.current?.abort();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialQuery]);
+
+  // Live Google Autocomplete Suggestions
+  useEffect(() => {
+    if (!isOpen || !showSuggestions) return;
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setSuggestions([]);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      suggestAbortRef.current?.abort();
+      const controller = new AbortController();
+      suggestAbortRef.current = controller;
+
+      fetch(`/api/google-suggest?q=${encodeURIComponent(trimmed)}`, {
+        signal: controller.signal,
+      })
+        .then((r) => r.json())
+        .then((data: { suggestions?: string[] }) => {
+          setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : []);
+          setActiveSuggestionIdx(-1);
+        })
+        .catch(() => {
+          // ignore
+        });
+    }, 160);
+
+    return () => clearTimeout(timer);
+  }, [query, isOpen, showSuggestions]);
+
+  if (!isOpen) return null;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const chosen =
+      activeSuggestionIdx >= 0 && suggestions[activeSuggestionIdx]
+        ? suggestions[activeSuggestionIdx]
+        : query;
+    void runSearch(chosen);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!showSuggestions || suggestions.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveSuggestionIdx((prev) => (prev + 1) % suggestions.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveSuggestionIdx((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1));
+    } else if (e.key === "Escape") {
+      setShowSuggestions(false);
     }
   };
 
+  const googleExternalUrl = `https://www.google.com/search?q=${encodeURIComponent(
+    searchData?.query || query.trim()
+  )}`;
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="google-search-title"
     >
-      <div className="flex flex-col w-full max-w-2xl max-h-[85vh] rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-line px-5 py-4 bg-surface-raised">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft text-accent-text">
-              <Globe className="w-5 h-5" />
-            </div>
-            <div>
+      <div className="flex flex-col w-full max-w-4xl h-[92vh] sm:h-[88vh] rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden">
+        {/* Top Browser-Like Google Search Header */}
+        <div className="border-b border-line bg-surface-raised px-4 sm:px-5 pt-3.5 pb-0">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent-soft text-accent-text shrink-0">
+                <Globe className="w-4 h-4" />
+              </div>
               <h2
                 id="google-search-title"
-                className="font-display text-base font-semibold text-ink-strong"
+                className="font-display text-sm sm:text-base font-semibold text-ink-strong truncate"
               >
-                Search Anything on Google
+                Google Web Search
               </h2>
-              <p className="text-xs text-ink-muted">
-                Live real-time web grounding, news, facts &amp; sources
-              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {(searchData?.query || query.trim()) && (
+                <a
+                  href={googleExternalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink-muted hover:text-ink-strong hover:bg-surface-hover transition"
+                >
+                  <span>Open on google.com</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close Google Search"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink-strong cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close search"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-ink-muted hover:bg-surface-hover cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
 
-        {/* Search Input Bar */}
-        <div className="p-4 border-b border-line bg-surface">
-          <form onSubmit={handleSearch} className="flex items-center gap-2">
+          {/* Search Bar + Autocomplete Dropdown */}
+          <form onSubmit={handleSubmit} className="relative flex items-center gap-2">
             <div className="relative flex-1">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
               <input
+                ref={inputRef}
                 type="text"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search anything on the web (e.g. latest tech news, weather, stock prices)..."
-                aria-label="Search query"
-                autoFocus
-                className="w-full min-h-[44px] rounded-xl border border-line bg-surface-raised pl-10 pr-4 text-sm text-ink-strong placeholder:text-ink-muted focus:border-accent focus:outline-none"
+                onFocus={() => setShowSuggestions(true)}
+                onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setShowSuggestions(true);
+                }}
+                onKeyDown={handleKeyDown}
+                placeholder="Search Google or type a question..."
+                aria-label="Search Google"
+                className="w-full min-h-[44px] rounded-full border border-line bg-surface pl-10 pr-10 text-sm text-ink-strong placeholder:text-ink-muted shadow-2xs focus:border-accent focus:outline-none"
               />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery("");
+                    setSuggestions([]);
+                    inputRef.current?.focus();
+                  }}
+                  aria-label="Clear search query"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-ink-muted hover:text-ink-strong cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {showSuggestions && suggestions.length > 0 && (
+                <ul
+                  role="listbox"
+                  className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 rounded-2xl border border-line bg-surface shadow-xl overflow-hidden py-1.5"
+                >
+                  {suggestions.map((item, idx) => (
+                    <li key={item}>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          void runSearch(item);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-4 py-2 text-left text-sm transition cursor-pointer ${
+                          idx === activeSuggestionIdx
+                            ? "bg-surface-hover text-ink-strong"
+                            : "text-ink hover:bg-surface-raised"
+                        }`}
+                      >
+                        <Search className="w-3.5 h-3.5 text-ink-muted shrink-0" />
+                        <span className="truncate">{item}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
+
             <button
               type="submit"
               disabled={isSearching || !query.trim()}
-              className="min-h-[44px] px-5 rounded-xl bg-accent text-white font-medium text-sm hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer shrink-0"
+              className="min-h-[44px] px-5 rounded-full bg-accent text-white font-medium text-sm hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer shrink-0"
             >
               {isSearching ? <Loader2 className="w-4 h-4 animate-spin" /> : "Search"}
             </button>
           </form>
+
+          {/* Google Search Tabs: All | News | Images | AI Overview */}
+          <div className="flex items-center gap-1 mt-3 overflow-x-auto">
+            {(
+              [
+                { id: "all", label: "All", icon: <Search className="w-3.5 h-3.5" /> },
+                {
+                  id: "news",
+                  label: `News${searchData?.newsResults.length ? ` (${searchData.newsResults.length})` : ""}`,
+                  icon: <Newspaper className="w-3.5 h-3.5" />,
+                },
+                {
+                  id: "images",
+                  label: `Images${searchData?.imageResults.length ? ` (${searchData.imageResults.length})` : ""}`,
+                  icon: <ImageIcon className="w-3.5 h-3.5" />,
+                },
+                { id: "ai", label: "AI Overview", icon: <Sparkles className="w-3.5 h-3.5" /> },
+              ] as Array<{ id: SearchTab; label: string; icon: React.ReactNode }>
+            ).map((tab) => {
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium border-b-2 transition cursor-pointer whitespace-nowrap ${
+                    selected
+                      ? "border-accent text-accent-text font-semibold"
+                      : "border-transparent text-ink-muted hover:text-ink-strong"
+                  }`}
+                >
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Results Area */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+        {/* Search Results Body */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5 bg-canvas/30">
           {error && (
             <div className="rounded-xl bg-rose-500/10 border border-rose-500/20 p-4 text-sm text-rose-600 dark:text-rose-400">
               {error}
             </div>
           )}
 
-          {isSearching && !aiSummary && (
-            <div className="flex flex-col items-center justify-center py-12 text-ink-muted space-y-3">
-              <Loader2 className="w-8 h-8 animate-spin text-accent-text" />
-              <p className="text-sm font-medium">Searching live web &amp; gathering sources...</p>
+          {isSearching && !searchData && (
+            <div className="space-y-3 py-4">
+              <div className="flex items-center gap-2 text-xs text-ink-muted">
+                <Loader2 className="w-4 h-4 animate-spin text-accent-text" />
+                <span>Searching live web results...</span>
+              </div>
+              {[1, 2, 3, 4].map((n) => (
+                <div
+                  key={n}
+                  className="rounded-xl border border-line bg-surface p-4 space-y-2 animate-pulse"
+                >
+                  <div className="h-3 w-40 rounded bg-surface-hover" />
+                  <div className="h-4 w-72 rounded bg-surface-hover" />
+                  <div className="h-3 w-full rounded bg-surface-hover" />
+                </div>
+              ))}
             </div>
           )}
 
-          {aiSummary && (
-            <div className="rounded-2xl border border-line bg-surface-raised p-4">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-accent-text mb-2">
-                <Globe className="w-3.5 h-3.5" />
-                <span>AI Live Summary</span>
+          {/* ALL TAB (Real Browser SERP Layout) */}
+          {activeTab === "all" && searchData && (
+            <div className="space-y-5">
+              {/* Instant Live Weather/Crypto/Forex Box */}
+              {searchData.liveAnswerBox && (
+                <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-sm text-ink-strong whitespace-pre-wrap">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mb-1">
+                    Live Real-Time Answer
+                  </div>
+                  {searchData.liveAnswerBox}
+                </div>
+              )}
+
+              {/* Compact AI Overview Card (mirrors Google Search AI Overview) */}
+              {(aiLoading || aiOverview) && (
+                <div className="rounded-2xl border border-accent-line bg-surface p-4 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-accent-text">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>AI Overview</span>
+                      {aiLoading && <Loader2 className="w-3 h-3 animate-spin ml-1" />}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAiOverview((v) => !v)}
+                      className="text-xs text-ink-muted hover:text-ink-strong flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>{showAiOverview ? "Collapse" : "Expand"}</span>
+                      {showAiOverview ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                  {showAiOverview && (
+                    <div className="mt-2.5 text-sm text-ink leading-relaxed whitespace-pre-wrap">
+                      {aiOverview || "Generating quick overview..."}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+                {/* Main Organic Web Results Column */}
+                <div className="lg:col-span-2 space-y-3.5">
+                  {searchData.webResults.length > 0 ? (
+                    searchData.webResults.map((item, idx) => (
+                      <article
+                        key={`${item.url}-${idx}`}
+                        className="rounded-xl border border-line bg-surface p-4 hover:border-accent-line transition"
+                      >
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group block"
+                        >
+                          <div className="flex items-center gap-2 text-xs text-ink-muted mb-1">
+                            <img
+                              src={item.faviconUrl}
+                              alt=""
+                              className="w-4 h-4 rounded-sm shrink-0 bg-surface-raised"
+                              loading="lazy"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display = "none";
+                              }}
+                            />
+                            <span className="font-medium text-ink truncate">
+                              {item.hostname}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate opacity-80">{item.displayUrl}</span>
+                          </div>
+                          <h3 className="text-[16px] font-medium text-accent-text group-hover:underline leading-snug">
+                            {item.title}
+                          </h3>
+                        </a>
+                        <p className="mt-1.5 text-xs sm:text-[13px] text-ink-muted leading-relaxed line-clamp-3">
+                          {item.snippet}
+                        </p>
+                      </article>
+                    ))
+                  ) : (
+                    <div className="rounded-xl border border-line bg-surface p-6 text-center text-sm text-ink-muted">
+                      No direct web links returned for this query. Try checking the{" "}
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("news")}
+                        className="text-accent-text underline cursor-pointer"
+                      >
+                        News
+                      </button>{" "}
+                      or{" "}
+                      <a
+                        href={googleExternalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-accent-text underline"
+                      >
+                        Google.com
+                      </a>{" "}
+                      tab.
+                    </div>
+                  )}
+                </div>
+
+                {/* Knowledge Panel Sidebar */}
+                {searchData.knowledgeCard && (
+                  <aside className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+                    {searchData.knowledgeCard.imageUrl && (
+                      <img
+                        src={searchData.knowledgeCard.imageUrl}
+                        alt={searchData.knowledgeCard.title}
+                        className="w-full max-h-44 object-cover rounded-xl border border-line"
+                      />
+                    )}
+                    <div>
+                      <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
+                        Knowledge Panel · {searchData.knowledgeCard.sourceLabel}
+                      </div>
+                      <h3 className="text-base font-bold text-ink-strong mt-0.5">
+                        {searchData.knowledgeCard.title}
+                      </h3>
+                      <p className="text-xs text-ink leading-relaxed mt-2 line-clamp-6">
+                        {searchData.knowledgeCard.description}
+                      </p>
+                    </div>
+                    <a
+                      href={searchData.knowledgeCard.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-accent-text hover:underline"
+                    >
+                      <span>Read more on Wikipedia</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </aside>
+                )}
+              </div>
+
+              {/* People Also Search For */}
+              {searchData.relatedQueries.length > 0 && (
+                <div className="pt-2">
+                  <div className="text-xs font-semibold text-ink-muted mb-2">
+                    People also search for
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {searchData.relatedQueries.map((rq) => (
+                      <button
+                        key={rq}
+                        type="button"
+                        onClick={() => void runSearch(rq)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-1.5 text-xs font-medium text-ink hover:border-accent-line hover:bg-surface-hover transition cursor-pointer"
+                      >
+                        <Search className="w-3 h-3 text-ink-muted" />
+                        <span>{rq}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* NEWS TAB */}
+          {activeTab === "news" && searchData && (
+            <div className="space-y-3">
+              {searchData.newsResults.length > 0 ? (
+                searchData.newsResults.map((news, idx) => (
+                  <a
+                    key={`${news.url}-${idx}`}
+                    href={news.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group flex items-start justify-between gap-3 rounded-xl border border-line bg-surface p-4 hover:border-accent-line transition"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-xs text-ink-muted mb-1">
+                        <img
+                          src={news.faviconUrl}
+                          alt=""
+                          className="w-4 h-4 rounded-sm shrink-0"
+                          loading="lazy"
+                        />
+                        <span className="font-semibold text-ink-strong">{news.publisher}</span>
+                        {news.pubDate && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{news.pubDate}</span>
+                          </>
+                        )}
+                      </div>
+                      <h3 className="text-sm sm:text-[15px] font-medium text-ink-strong group-hover:text-accent-text group-hover:underline">
+                        {news.title}
+                      </h3>
+                    </div>
+                    <ExternalLink className="w-4 h-4 text-ink-muted shrink-0 mt-1" />
+                  </a>
+                ))
+              ) : (
+                <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-ink-muted">
+                  No recent news articles found for &ldquo;{searchData.query}&rdquo;.
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* IMAGES TAB */}
+          {activeTab === "images" && searchData && (
+            <div className="space-y-4">
+              {selectedImage && (
+                <div className="rounded-2xl border border-line bg-surface p-4 flex flex-col sm:flex-row gap-4 items-center">
+                  <img
+                    src={selectedImage.fullUrl}
+                    alt={selectedImage.title}
+                    className="max-h-64 rounded-xl object-contain bg-surface-raised"
+                  />
+                  <div className="flex-1 min-w-0 space-y-2 text-center sm:text-left">
+                    <div className="text-sm font-semibold text-ink-strong">
+                      {selectedImage.title}
+                    </div>
+                    <div className="flex flex-wrap gap-2 justify-center sm:justify-start">
+                      <a
+                        href={selectedImage.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover transition"
+                      >
+                        <span>Open Source</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedImage(null)}
+                        className="rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover cursor-pointer"
+                      >
+                        Close Preview
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {searchData.imageResults.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                  {searchData.imageResults.map((img, idx) => (
+                    <button
+                      key={`${img.thumbUrl}-${idx}`}
+                      type="button"
+                      onClick={() => setSelectedImage(img)}
+                      className="group overflow-hidden rounded-xl border border-line bg-surface text-left hover:border-accent-line transition cursor-pointer"
+                    >
+                      <div className="aspect-4/3 w-full overflow-hidden bg-surface-raised">
+                        <img
+                          src={img.thumbUrl}
+                          alt={img.title}
+                          loading="lazy"
+                          className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-200"
+                        />
+                      </div>
+                      <div className="p-2 text-[11px] font-medium text-ink truncate">
+                        {img.title}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-ink-muted">
+                  No matching images found. Try broader keywords.
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* AI OVERVIEW TAB */}
+          {activeTab === "ai" && (
+            <div className="rounded-2xl border border-line bg-surface p-5 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-accent-text">
+                <Sparkles className="w-4 h-4" />
+                <span>AI Search Overview</span>
+                {aiLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               </div>
               <div className="text-sm text-ink leading-relaxed whitespace-pre-wrap">
-                {aiSummary}
+                {aiOverview || (aiLoading ? "Researching answer..." : "Search any query to generate an AI Overview.")}
               </div>
-              {onSendToChat && (
-                <div className="mt-3 pt-3 border-t border-line flex justify-end">
+              {onSendToChat && (searchData?.query || query.trim()) && (
+                <div className="pt-3 border-t border-line flex justify-end">
                   <button
                     type="button"
                     onClick={() => {
-                      onSendToChat(`Tell me more about: ${query}`);
+                      onSendToChat(`Explain more about: ${searchData?.query || query.trim()}`);
                       onClose();
                     }}
-                    className="min-h-[36px] px-3 rounded-lg bg-accent-soft text-xs font-semibold text-accent-text hover:bg-accent-soft/80 transition cursor-pointer"
+                    className="min-h-[36px] px-3.5 rounded-xl bg-accent text-xs font-medium text-white hover:bg-accent-hover transition cursor-pointer"
                   >
-                    Continue in Chat &rarr;
+                    Ask Follow-up in Chat &rarr;
                   </button>
                 </div>
               )}
             </div>
           )}
 
-          {results.length > 0 && (
-            <div className="space-y-2.5">
-              <h3 className="text-xs font-semibold text-ink-muted tracking-wide uppercase px-0.5">
-                Verified Sources &amp; Links
-              </h3>
-              <div className="grid gap-2">
-                {results.map((item, idx) => (
-                  <a
-                    key={idx}
-                    href={item.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group flex items-start justify-between gap-3 rounded-xl border border-line bg-surface p-3.5 hover:border-accent-line hover:bg-surface-raised transition"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-accent-text truncate group-hover:underline">
-                        {item.publisher || new URL(item.url).hostname}
-                      </div>
-                      <div className="text-sm font-medium text-ink-strong truncate mt-0.5">
-                        {item.title}
-                      </div>
-                      <div className="text-xs text-ink-muted truncate mt-0.5">
-                        {item.url}
-                      </div>
-                    </div>
-                    <ExternalLink className="w-4 h-4 text-ink-muted group-hover:text-ink-strong shrink-0 mt-1" />
-                  </a>
-                ))}
+          {/* Empty State */}
+          {!isSearching && !searchData && !error && (
+            <div className="flex flex-col items-center justify-center py-14 text-center text-ink-muted">
+              <Globe className="w-11 h-11 mb-3 opacity-35" />
+              <p className="text-base font-semibold text-ink-strong">
+                Search the live web right inside Rk Ai
+              </p>
+              <p className="text-xs mt-1.5 max-w-md">
+                Get instant Google-style web links, live autocomplete suggestions, breaking news, images, knowledge cards, and AI overviews.
+              </p>
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                {["Latest AI news today", "Weather in Mumbai", "Bitcoin price today", "Top JS frameworks 2026"].map(
+                  (sample) => (
+                    <button
+                      key={sample}
+                      type="button"
+                      onClick={() => void runSearch(sample)}
+                      className="rounded-full border border-line bg-surface px-3.5 py-1.5 text-xs font-medium text-ink hover:border-accent-line hover:bg-surface-hover transition cursor-pointer"
+                    >
+                      {sample}
+                    </button>
+                  )
+                )}
               </div>
-            </div>
-          )}
-
-          {!isSearching && !aiSummary && !error && (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-ink-muted">
-              <Globe className="w-10 h-10 mb-2 opacity-40" />
-              <p className="text-sm font-medium">Type any topic above to search live on Google.</p>
-              <p className="text-xs mt-1">Get instant answers, live data, and direct reference links.</p>
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="border-t border-line px-5 py-3 bg-surface-raised flex items-center justify-between text-xs text-ink-muted">
-          <span>Powered by Free Live Web Search</span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[36px] px-4 rounded-xl border border-line bg-surface font-medium text-ink hover:bg-surface-hover transition cursor-pointer"
-          >
-            Close
-          </button>
+        <div className="border-t border-line px-4 sm:px-5 py-3 bg-surface-raised flex items-center justify-between gap-3 text-xs text-ink-muted">
+          <div className="flex items-center gap-3">
+            <span>Free Real-Time Web Search</span>
+            {onSendToChat && (searchData?.query || query.trim()) && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSendToChat(`Search and summarize in detail: ${searchData?.query || query.trim()}`);
+                  onClose();
+                }}
+                className="text-accent-text font-medium hover:underline cursor-pointer"
+              >
+                Continue in Chat &rarr;
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {(searchData?.query || query.trim()) && (
+              <a
+                href={googleExternalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="sm:hidden inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink"
+              >
+                <span>Google.com</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[36px] px-4 rounded-xl border border-line bg-surface font-medium text-ink hover:bg-surface-hover transition cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
         </div>
       </div>
     </div>

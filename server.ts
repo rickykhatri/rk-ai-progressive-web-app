@@ -7,6 +7,7 @@ import { GoogleGenAI } from "@google/genai";
 import { getFreeRealtimeData, type RealtimeDataResult } from "./src/utils/freeRealtimeData.ts";
 import { parseUploadedFile } from "./src/utils/fileParser.ts";
 import { callMcpTool, getMcpStatus, type McpToolDefinition } from "./src/utils/mcpClient.ts";
+import { fetchGoogleSuggestions, runBrowserStyleSearch } from "./src/utils/webSearchEngine.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -228,6 +229,228 @@ async function startServer() {
 
     const result = await callMcpTool(name, args);
     res.status(result.ok ? 200 : 502).json(result);
+  });
+
+  app.get("/api/google-suggest", async (req: Request, res: Response) => {
+    const q = typeof req.query.q === "string" ? req.query.q.slice(0, 200) : "";
+    if (!q.trim()) {
+      res.json({ suggestions: [] });
+      return;
+    }
+    const suggestions = await fetchGoogleSuggestions(q);
+    res.json({ suggestions });
+  });
+
+  app.post("/api/google-search", async (req: Request, res: Response) => {
+    const { query } = (req.body ?? {}) as { query?: unknown };
+    if (typeof query !== "string" || !query.trim()) {
+      res.status(400).json({ error: "Missing search query." });
+      return;
+    }
+    try {
+      const results = await runBrowserStyleSearch(query.slice(0, 300));
+      res.json(results);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : "Failed to complete web search.",
+      });
+    }
+  });
+
+  const extractBearerToken = (req: Request): string | null => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+    const token = authHeader.slice(7).trim();
+    return token.length > 10 ? token : null;
+  };
+
+  app.get("/api/calendar/events", async (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.status(401).json({ error: "Google Calendar sign-in required." });
+      return;
+    }
+
+    const params = new URLSearchParams({
+      singleEvents: "true",
+      orderBy: "startTime",
+      maxResults: "25",
+    });
+    const timeMin =
+      typeof req.query.timeMin === "string" && req.query.timeMin
+        ? req.query.timeMin
+        : new Date().toISOString();
+    params.set("timeMin", timeMin);
+    if (typeof req.query.timeMax === "string" && req.query.timeMax) {
+      params.set("timeMax", req.query.timeMax);
+    }
+    if (typeof req.query.q === "string" && req.query.q.trim()) {
+      params.set("q", req.query.q.trim().slice(0, 120));
+    }
+
+    try {
+      const gRes = await fetch(
+        `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params.toString()}`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+      const data = await gRes.json();
+      if (!gRes.ok) {
+        res.status(gRes.status).json(data);
+        return;
+      }
+      res.json(data);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : "Failed to fetch Google Calendar events.",
+      });
+    }
+  });
+
+  app.post("/api/calendar/events", async (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.status(401).json({ error: "Google Calendar sign-in required." });
+      return;
+    }
+
+    const { summary, description, location, start, end } = (req.body ?? {}) as {
+      summary?: unknown;
+      description?: unknown;
+      location?: unknown;
+      start?: { dateTime?: string; date?: string; timeZone?: string };
+      end?: { dateTime?: string; date?: string; timeZone?: string };
+    };
+
+    if (typeof summary !== "string" || !summary.trim() || !start || !end) {
+      res.status(400).json({ error: "Event title, start time, and end time are required." });
+      return;
+    }
+
+    try {
+      const gRes = await fetch(
+        "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          signal: AbortSignal.timeout(8000),
+          body: JSON.stringify({
+            summary: summary.trim().slice(0, 200),
+            description: typeof description === "string" ? description.trim().slice(0, 2000) : undefined,
+            location: typeof location === "string" ? location.trim().slice(0, 300) : undefined,
+            start,
+            end,
+          }),
+        }
+      );
+      const data = await gRes.json();
+      if (!gRes.ok) {
+        res.status(gRes.status).json(data);
+        return;
+      }
+      res.status(201).json(data);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : "Failed to create Google Calendar event.",
+      });
+    }
+  });
+
+  app.patch("/api/calendar/events/:eventId", async (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.status(401).json({ error: "Google Calendar sign-in required." });
+      return;
+    }
+    const { eventId } = req.params;
+    if (!eventId || !/^[a-zA-Z0-9_-]{4,200}$/.test(eventId)) {
+      res.status(400).json({ error: "Invalid event ID." });
+      return;
+    }
+
+    const { summary, description, location, start, end } = (req.body ?? {}) as {
+      summary?: unknown;
+      description?: unknown;
+      location?: unknown;
+      start?: { dateTime?: string; date?: string; timeZone?: string };
+      end?: { dateTime?: string; date?: string; timeZone?: string };
+    };
+
+    try {
+      const gRes = await fetch(
+        `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          signal: AbortSignal.timeout(8000),
+          body: JSON.stringify({
+            ...(typeof summary === "string" && summary.trim()
+              ? { summary: summary.trim().slice(0, 200) }
+              : {}),
+            ...(typeof description === "string"
+              ? { description: description.trim().slice(0, 2000) }
+              : {}),
+            ...(typeof location === "string"
+              ? { location: location.trim().slice(0, 300) }
+              : {}),
+            ...(start ? { start } : {}),
+            ...(end ? { end } : {}),
+          }),
+        }
+      );
+      const data = await gRes.json();
+      if (!gRes.ok) {
+        res.status(gRes.status).json(data);
+        return;
+      }
+      res.json(data);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : "Failed to update Google Calendar event.",
+      });
+    }
+  });
+
+  app.delete("/api/calendar/events/:eventId", async (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (!token) {
+      res.status(401).json({ error: "Google Calendar sign-in required." });
+      return;
+    }
+    const { eventId } = req.params;
+    if (!eventId || !/^[a-zA-Z0-9_-]{4,200}$/.test(eventId)) {
+      res.status(400).json({ error: "Invalid event ID." });
+      return;
+    }
+
+    try {
+      const gRes = await fetch(
+        `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+      if (!gRes.ok) {
+        const data = await gRes.json().catch(() => ({ error: "Delete failed." }));
+        res.status(gRes.status).json(data);
+        return;
+      }
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : "Failed to delete Google Calendar event.",
+      });
+    }
   });
 
   app.post("/api/parse-file", async (req: Request, res: Response) => {

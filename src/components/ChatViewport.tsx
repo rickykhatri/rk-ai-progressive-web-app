@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  AlarmClock,
   ArrowUp,
   Check,
   Copy,
@@ -66,6 +67,8 @@ interface ChatViewportProps {
   onExportCurrent: () => void;
   onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
   onOpenGoogleSearch?: (initialQuery?: string) => void;
+  onOpenEventsAlarms?: (tab?: "alarms" | "events") => void;
+  activeAlarmCount?: number;
 }
 
 const PARSED_DOC_EXTENSIONS = new Set([
@@ -228,6 +231,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   onExportCurrent,
   onOpenStudio,
   onOpenGoogleSearch,
+  onOpenEventsAlarms,
+  activeAlarmCount = 0,
 }) => {
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -486,6 +491,21 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onOpenEventsAlarms?.("alarms")}
+            title="Open Events & Alarms Window"
+            aria-label="Open Events & Alarms Window"
+            className="min-h-[40px] px-2.5 sm:px-3 flex items-center gap-1.5 rounded-xl border border-line bg-surface text-xs font-medium text-ink hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
+          >
+            <AlarmClock className="w-3.5 h-3.5 text-accent-text shrink-0" />
+            <span className="hidden sm:inline">Events & Alarms</span>
+            {activeAlarmCount > 0 && (
+              <span className="inline-flex items-center justify-center rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-bold text-accent-text tabular-nums">
+                {activeAlarmCount}
+              </span>
+            )}
+          </button>
           <button
             type="button"
             onClick={() => onOpenStudio?.()}
@@ -1044,6 +1064,22 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               >
                 <Search className="w-3.5 h-3.5 text-accent-text shrink-0" />
                 <span>Google</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenEventsAlarms?.("alarms")}
+                title="Open Events & Alarms Window"
+                aria-label="Open Events & Alarms Window"
+                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap"
+              >
+                <AlarmClock className="w-3.5 h-3.5 text-accent-text shrink-0" />
+                <span>Alarms & Events</span>
+                {activeAlarmCount > 0 && (
+                  <span className="inline-flex items-center justify-center rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-bold text-accent-text tabular-nums">
+                    {activeAlarmCount}
+                  </span>
+                )}
               </button>
 
               <button

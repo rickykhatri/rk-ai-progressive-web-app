@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import {
+  AlarmClock,
   Check,
   Download,
   FileText,
@@ -34,6 +35,8 @@ interface SidebarProps {
   onOpenSettings: () => void;
   onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
   onOpenGoogleSearch?: () => void;
+  onOpenEventsAlarms?: (tab?: "alarms" | "events") => void;
+  activeAlarmCount?: number;
 }
 
 function formatShortDate(ts: number): string {
@@ -63,6 +66,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSettings,
   onOpenStudio,
   onOpenGoogleSearch,
+  onOpenEventsAlarms,
+  activeAlarmCount = 0,
 }) => {
   const [query, setQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -324,6 +329,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <Globe className="w-3.5 h-3.5 text-accent-text shrink-0" />
             <span>Search on Google</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onOpenEventsAlarms?.("alarms");
+              onClose();
+            }}
+            className="flex w-full min-h-[40px] items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink-strong hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
+          >
+            <AlarmClock className="w-3.5 h-3.5 text-accent-text shrink-0" />
+            <span>Events & Alarms</span>
+            {activeAlarmCount > 0 && (
+              <span className="ml-0.5 inline-flex items-center justify-center rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-bold text-accent-text tabular-nums">
+                {activeAlarmCount}
+              </span>
+            )}
           </button>
 
           <div className="grid grid-cols-2 gap-2">

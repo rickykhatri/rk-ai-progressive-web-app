@@ -74,3 +74,37 @@ export interface StarterPrompt {
   personaId: string;
   useSearch?: boolean;
 }
+
+export type AlarmTone = "chime" | "bell" | "pulse";
+
+export interface AlarmItem {
+  id: string;
+  label: string;
+  time: string; // HH:MM (24-hour)
+  date?: string; // YYYY-MM-DD when non-repeating
+  repeatDaily: boolean;
+  enabled: boolean;
+  tone: AlarmTone;
+  createdAt: number;
+  lastTriggeredKey?: string;
+  snoozedUntil?: number;
+}
+
+export interface CalendarEventItem {
+  id: string;
+  summary: string;
+  description?: string;
+  location?: string;
+  htmlLink?: string;
+  start: {
+    dateTime?: string;
+    date?: string;
+    timeZone?: string;
+  };
+  end: {
+    dateTime?: string;
+    date?: string;
+    timeZone?: string;
+  };
+}
+

@@ -4,13 +4,19 @@ import { useOnlineStatus } from "./hooks/useOnlineStatus";
 import { useTheme } from "./hooks/useTheme";
 import { AssistantsModal } from "./components/AssistantsModal";
 import { ChatViewport } from "./components/ChatViewport";
+import {
+  AlarmRingingOverlay,
+  EventsAlarmsModal,
+} from "./components/EventsAlarmsModal";
 import { GoogleSearchModal } from "./components/GoogleSearchModal";
 import { MediaStudioModal } from "./components/MediaStudioModal";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
+import { startAlarmRingtone, stopAlarmRingtone } from "./utils/alarmAudio";
 import { exportThreadToPDF } from "./utils/pdfGenerator";
 import type {
+  AlarmItem,
   AssistantPersona,
   ChatAttachment,
   ChatMessage,
@@ -23,6 +29,7 @@ import type {
 const STORAGE_THREADS_KEY = "rk_ai_threads_v1";
 const STORAGE_SETTINGS_KEY = "rk_ai_settings_v3";
 const STORAGE_CUSTOM_PERSONAS_KEY = "rk_ai_custom_personas_v1";
+const STORAGE_ALARMS_KEY = "rk_ai_alarms_v1";
 
 const DEFAULT_SETTINGS: ChatSettings = {
   defaultModel: "gemini-3.5-flash-lite",
@@ -74,6 +81,9 @@ export default function App() {
   const [customPersonas, setCustomPersonas] = useState<AssistantPersona[]>(() =>
     loadJSON<AssistantPersona[]>(STORAGE_CUSTOM_PERSONAS_KEY, [])
   );
+  const [alarms, setAlarms] = useState<AlarmItem[]>(() =>
+    loadJSON<AlarmItem[]>(STORAGE_ALARMS_KEY, [])
+  );
 
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [draftPersonaId, setDraftPersonaId] = useState<string>("general");
@@ -87,6 +97,9 @@ export default function App() {
   const [studioOpen, setStudioOpen] = useState(false);
   const [googleSearchOpen, setGoogleSearchOpen] = useState(false);
   const [googleSearchQuery, setGoogleSearchQuery] = useState("");
+  const [eventsAlarmsOpen, setEventsAlarmsOpen] = useState(false);
+  const [eventsAlarmsTab, setEventsAlarmsTab] = useState<"alarms" | "events">("alarms");
+  const [ringingAlarm, setRingingAlarm] = useState<AlarmItem | null>(null);
   const [studioTab, setStudioTab] = useState<"image" | "video" | "pdf">("image");
   const [isGenerating, setIsGenerating] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string>("Generating...");
@@ -154,6 +167,164 @@ export default function App() {
       // ignore storage failure
     }
   }, [customPersonas]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_ALARMS_KEY, JSON.stringify(alarms));
+    } catch {
+      // ignore storage failure
+    }
+  }, [alarms]);
+
+  useEffect(() => {
+    return () => {
+      stopAlarmRingtone();
+    };
+  }, []);
+
+  const activeAlarmCount = useMemo(
+    () => alarms.filter((a) => a.enabled).length,
+    [alarms]
+  );
+
+  useEffect(() => {
+    if (!alarms.some((a) => a.enabled)) return;
+
+    const checkAlarms = () => {
+      const now = new Date();
+      const nowMs = now.getTime();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, "0");
+      const dd = String(now.getDate()).padStart(2, "0");
+      const hh = String(now.getHours()).padStart(2, "0");
+      const min = String(now.getMinutes()).padStart(2, "0");
+      const todayKey = `${yyyy}-${mm}-${dd}`;
+      const timeKey = `${hh}:${min}`;
+      const minuteStamp = `${todayKey} ${timeKey}`;
+
+      let triggered: AlarmItem | null = null;
+
+      setAlarms((prev) => {
+        let changed = false;
+        const next = prev.map((alarm) => {
+          if (!alarm.enabled) return alarm;
+
+          const snoozeDue =
+            typeof alarm.snoozedUntil === "number" && alarm.snoozedUntil <= nowMs;
+          const scheduleMatch =
+            !alarm.snoozedUntil &&
+            alarm.time === timeKey &&
+            (alarm.repeatDaily || !alarm.date || alarm.date === todayKey) &&
+            alarm.lastTriggeredKey !== minuteStamp;
+
+          if (!snoozeDue && !scheduleMatch) return alarm;
+
+          changed = true;
+          triggered = alarm;
+          return {
+            ...alarm,
+            snoozedUntil: undefined,
+            lastTriggeredKey: minuteStamp,
+          };
+        });
+        return changed ? next : prev;
+      });
+
+      if (triggered) {
+        const ringTarget = triggered as AlarmItem;
+        setRingingAlarm(ringTarget);
+        startAlarmRingtone(ringTarget.tone);
+        if (
+          typeof window !== "undefined" &&
+          "Notification" in window &&
+          Notification.permission === "granted"
+        ) {
+          try {
+            new Notification(`Rk Ai Alarm · ${ringTarget.time}`, {
+              body: ringTarget.label || "Scheduled live alarm is ringing.",
+              tag: `rk-alarm-${ringTarget.id}`,
+            });
+          } catch {
+            // ignore notification error in sandboxed iframes
+          }
+        }
+      }
+    };
+
+    checkAlarms();
+    const id = window.setInterval(checkAlarms, 1000);
+    return () => window.clearInterval(id);
+  }, [alarms]);
+
+  const handleCreateAlarm = useCallback(
+    (alarmInput: Omit<AlarmItem, "id" | "createdAt">) => {
+      const created: AlarmItem = {
+        ...alarmInput,
+        id: `alarm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        createdAt: Date.now(),
+      };
+      setAlarms((prev) => [created, ...prev]);
+    },
+    []
+  );
+
+  const handleToggleAlarm = useCallback((id: string) => {
+    setAlarms((prev) =>
+      prev.map((a) =>
+        a.id === id
+          ? { ...a, enabled: !a.enabled, snoozedUntil: undefined }
+          : a
+      )
+    );
+  }, []);
+
+  const handleDeleteAlarm = useCallback(
+    (id: string) => {
+      setAlarms((prev) => prev.filter((a) => a.id !== id));
+      if (ringingAlarm?.id === id) {
+        stopAlarmRingtone();
+        setRingingAlarm(null);
+      }
+    },
+    [ringingAlarm]
+  );
+
+  const handleSnoozeAlarm = useCallback(() => {
+    if (!ringingAlarm) return;
+    stopAlarmRingtone();
+    const targetId = ringingAlarm.id;
+    setAlarms((prev) =>
+      prev.map((a) =>
+        a.id === targetId
+          ? { ...a, enabled: true, snoozedUntil: Date.now() + 5 * 60_000 }
+          : a
+      )
+    );
+    setRingingAlarm(null);
+  }, [ringingAlarm]);
+
+  const handleDismissAlarm = useCallback(() => {
+    if (!ringingAlarm) return;
+    stopAlarmRingtone();
+    const targetId = ringingAlarm.id;
+    setAlarms((prev) =>
+      prev.map((a) =>
+        a.id === targetId
+          ? {
+              ...a,
+              snoozedUntil: undefined,
+              enabled: a.repeatDaily ? true : false,
+            }
+          : a
+      )
+    );
+    setRingingAlarm(null);
+  }, [ringingAlarm]);
+
+  const handleOpenEventsAlarms = useCallback((tab: "alarms" | "events" = "alarms") => {
+    setEventsAlarmsTab(tab);
+    setEventsAlarmsOpen(true);
+  }, []);
 
   const handleNewChat = useCallback(() => {
     abortControllerRef.current?.abort();
@@ -563,6 +734,8 @@ export default function App() {
           setGoogleSearchQuery("");
           setGoogleSearchOpen(true);
         }}
+        onOpenEventsAlarms={handleOpenEventsAlarms}
+        activeAlarmCount={activeAlarmCount}
       />
 
       <ChatViewport
@@ -598,6 +771,8 @@ export default function App() {
           setGoogleSearchQuery(initialQuery || "");
           setGoogleSearchOpen(true);
         }}
+        onOpenEventsAlarms={handleOpenEventsAlarms}
+        activeAlarmCount={activeAlarmCount}
       />
 
       <OfflineIndicator />
@@ -663,6 +838,22 @@ export default function App() {
         onSendToChat={(prompt) => {
           handleSendMessage(prompt, []);
         }}
+      />
+
+      <EventsAlarmsModal
+        isOpen={eventsAlarmsOpen}
+        initialTab={eventsAlarmsTab}
+        onClose={() => setEventsAlarmsOpen(false)}
+        alarms={alarms}
+        onCreateAlarm={handleCreateAlarm}
+        onToggleAlarm={handleToggleAlarm}
+        onDeleteAlarm={handleDeleteAlarm}
+      />
+
+      <AlarmRingingOverlay
+        alarm={ringingAlarm}
+        onSnooze={handleSnoozeAlarm}
+        onDismiss={handleDismissAlarm}
       />
     </div>
   );
