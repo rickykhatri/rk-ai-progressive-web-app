@@ -28,6 +28,7 @@ import {
   signOutGoogleCalendar,
 } from "../utils/googleCalendarAuth";
 import { previewAlarmTone, unlockAlarmAudio } from "../utils/alarmAudio";
+import { useInAppBrowser } from "./InAppBrowserModal";
 
 interface EventsAlarmsModalProps {
   isOpen: boolean;
@@ -172,6 +173,7 @@ export const EventsAlarmsModal: React.FC<EventsAlarmsModalProps> = ({
   onToggleAlarm,
   onDeleteAlarm,
 }) => {
+  const { openLink } = useInAppBrowser();
   const [activeTab, setActiveTab] = useState<"alarms" | "events">(initialTab);
   const [now, setNow] = useState<Date>(() => new Date());
 
@@ -320,6 +322,21 @@ export const EventsAlarmsModal: React.FC<EventsAlarmsModalProps> = ({
       void fetchCalendarEvents();
     }
   }, [isOpen, activeTab, needsAuth, isCheckingAuth, fetchCalendarEvents]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (pendingMutation) {
+          if (!isMutating) setPendingMutation(null);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, pendingMutation, isMutating, onClose]);
 
   if (!isOpen) return null;
 
@@ -575,6 +592,9 @@ export const EventsAlarmsModal: React.FC<EventsAlarmsModalProps> = ({
 
   return (
     <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !pendingMutation) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
@@ -615,11 +635,11 @@ export const EventsAlarmsModal: React.FC<EventsAlarmsModalProps> = ({
         </div>
 
         {/* Window Tabs */}
-        <div className="flex items-center gap-2 border-b border-line px-5 py-2.5 bg-surface">
+        <div className="flex items-center gap-2 border-b border-line px-5 py-2.5 bg-surface overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setActiveTab("alarms")}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === "alarms"
                 ? "bg-accent text-white shadow-xs"
                 : "text-ink-muted hover:bg-surface-hover hover:text-ink-strong"
@@ -643,7 +663,7 @@ export const EventsAlarmsModal: React.FC<EventsAlarmsModalProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab("events")}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition cursor-pointer ${
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
               activeTab === "events"
                 ? "bg-accent text-white shadow-xs"
                 : "text-ink-muted hover:bg-surface-hover hover:text-ink-strong"
@@ -655,14 +675,14 @@ export const EventsAlarmsModal: React.FC<EventsAlarmsModalProps> = ({
         </div>
 
         {/* Tab Body */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-5">
           {activeTab === "alarms" ? (
             <>
               {/* Live Clock Banner */}
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-line bg-surface-raised p-4">
                 <div>
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-                    Current Local Time
+                  <div className="text-xs font-medium text-ink-muted">
+                    Current local time
                   </div>
                   <div className="font-mono text-3xl font-bold tracking-tight text-ink-strong mt-0.5 tabular-nums">
                     {now.toLocaleTimeString(undefined, {
@@ -1216,10 +1236,12 @@ export const EventsAlarmsModal: React.FC<EventsAlarmsModalProps> = ({
                               {ev.htmlLink && (
                                 <a
                                   href={ev.htmlLink}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title="Open in Google Calendar"
-                                  className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-ink-muted hover:text-ink-strong hover:bg-surface-hover"
+                                  onClick={(e) => {
+                                    e.preventDefault();
+                                    openLink(ev.htmlLink!, ev.summary || "Calendar Event");
+                                  }}
+                                  title="Open event details in Rk Ai"
+                                  className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-ink-muted hover:text-ink-strong hover:bg-surface-hover cursor-pointer"
                                 >
                                   <ExternalLink className="w-3.5 h-3.5" />
                                 </a>

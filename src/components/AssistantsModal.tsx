@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Check, Plus, Trash2, X } from "lucide-react";
 import type { AssistantPersona } from "../types/chat";
 
@@ -26,6 +26,15 @@ export const AssistantsModal: React.FC<AssistantsModalProps> = ({
   const [tagline, setTagline] = useState("");
   const [systemInstruction, setSystemInstruction] = useState("");
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handleCreate = (e: React.FormEvent) => {
@@ -44,6 +53,9 @@ export const AssistantsModal: React.FC<AssistantsModalProps> = ({
 
   return (
     <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
       role="dialog"
       aria-modal="true"

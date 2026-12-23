@@ -22,6 +22,7 @@ import {
   type VideoTheme,
 } from "../utils/mediaStudio";
 import { generateCustomPDF } from "../utils/pdfGenerator";
+import { useInAppBrowser } from "./InAppBrowserModal";
 import type { ChatThread } from "../types/chat";
 
 interface MediaStudioModalProps {
@@ -37,6 +38,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   activeThread,
   initialTab = "image",
 }) => {
+  const { openLink } = useInAppBrowser();
   const [tab, setTab] = useState<"image" | "video" | "pdf">(initialTab);
 
   useEffect(() => {
@@ -47,6 +49,15 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
       }
     }
   }, [isOpen, initialTab, activeThread]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
 
   // Image state
   const [imagePrompt, setImagePrompt] = useState(
@@ -114,7 +125,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
       const safeName = imagePrompt.slice(0, 30).replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "_");
       await downloadFileFromUrl(generatedImageUrl, `${safeName || "ai_image"}.png`);
     } catch {
-      window.open(generatedImageUrl, "_blank");
+      openLink(generatedImageUrl, imagePrompt.slice(0, 60) || "Generated Image");
     }
   };
 
@@ -161,6 +172,9 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
 
   return (
     <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
@@ -191,11 +205,11 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
         </div>
 
         {/* Studio Tabs */}
-        <div className="flex border-b border-line bg-surface-raised/40 px-5 pt-2">
+        <div className="flex border-b border-line bg-surface-raised/40 px-5 pt-2 overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setTab("image")}
-            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-xs sm:text-sm font-medium transition cursor-pointer ${
+            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
               tab === "image"
                 ? "border-accent text-accent-text"
                 : "border-transparent text-ink-muted hover:text-ink-strong"
@@ -207,7 +221,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
           <button
             type="button"
             onClick={() => setTab("video")}
-            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-xs sm:text-sm font-medium transition cursor-pointer ${
+            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
               tab === "video"
                 ? "border-accent text-accent-text"
                 : "border-transparent text-ink-muted hover:text-ink-strong"
@@ -219,7 +233,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
           <button
             type="button"
             onClick={() => setTab("pdf")}
-            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-xs sm:text-sm font-medium transition cursor-pointer ${
+            className={`flex items-center gap-2 border-b-2 px-4 py-3 text-xs sm:text-sm font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
               tab === "pdf"
                 ? "border-accent text-accent-text"
                 : "border-transparent text-ink-muted hover:text-ink-strong"
@@ -231,7 +245,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
         </div>
 
         {/* Tab Content */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-5">
           {/* TAB 1: AI IMAGE */}
           {tab === "image" && (
             <div className="space-y-4">

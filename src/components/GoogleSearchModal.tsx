@@ -6,11 +6,15 @@ import {
   Globe,
   Image as ImageIcon,
   Loader2,
+  Mic,
+  MicOff,
   Newspaper,
   Search,
   Sparkles,
   X,
 } from "lucide-react";
+import { useSpeechInput } from "../hooks/useSpeechInput";
+import { useInAppBrowser } from "./InAppBrowserModal";
 import type { BrowserSearchResponse, ImageSearchResult } from "../utils/webSearchEngine";
 
 interface GoogleSearchModalProps {
@@ -28,6 +32,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
   onSendToChat,
   initialQuery = "",
 }) => {
+  const { openLink } = useInAppBrowser();
   const [query, setQuery] = useState(initialQuery);
   const [activeTab, setActiveTab] = useState<SearchTab>("all");
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -46,6 +51,19 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
   const suggestAbortRef = useRef<AbortController | null>(null);
   const aiAbortRef = useRef<AbortController | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const {
+    isSupported: speechSupported,
+    isListening,
+    toggle: toggleSpeech,
+    stop: stopSpeech,
+  } = useSpeechInput((transcript) => {
+    const cleaned = transcript.trim();
+    if (!cleaned) return;
+    setQuery(cleaned);
+    setShowSuggestions(false);
+    void runSearch(cleaned);
+  });
 
   const runSearch = async (targetQuery: string) => {
     const trimmed = targetQuery.trim();
@@ -154,9 +172,21 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
     } else {
       aiAbortRef.current?.abort();
       suggestAbortRef.current?.abort();
+      stopSpeech();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialQuery]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !showSuggestions) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, showSuggestions, onClose]);
 
   // Live Google Autocomplete Suggestions
   useEffect(() => {
@@ -218,6 +248,9 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
 
   return (
     <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
@@ -243,11 +276,13 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
               {(searchData?.query || query.trim()) && (
                 <a
                   href={googleExternalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    openLink(googleExternalUrl, `Google: ${searchData?.query || query.trim()}`);
+                  }}
                   className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink-muted hover:text-ink-strong hover:bg-surface-hover transition"
                 >
-                  <span>Open on google.com</span>
+                  <span>Open Google page</span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
               )}
@@ -255,7 +290,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close Google Search"
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink-strong cursor-pointer"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink-strong cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -277,24 +312,60 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                   setShowSuggestions(true);
                 }}
                 onKeyDown={handleKeyDown}
-                placeholder="Search Google or type a question..."
+                placeholder={
+                  isListening
+                    ? "Listening... speak your search"
+                    : "Search Google or type a question..."
+                }
                 aria-label="Search Google"
-                className="w-full min-h-[44px] rounded-full border border-line bg-surface pl-10 pr-10 text-sm text-ink-strong placeholder:text-ink-muted shadow-2xs focus:border-accent focus:outline-none"
+                className="w-full min-h-[44px] rounded-full border border-line bg-surface pl-10 pr-20 text-sm text-ink-strong placeholder:text-ink-muted shadow-2xs focus:border-accent focus:outline-none"
               />
-              {query && (
+              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery("");
+                      setSuggestions([]);
+                      inputRef.current?.focus();
+                    }}
+                    aria-label="Clear search query"
+                    className="p-1.5 rounded-full text-ink-muted hover:text-ink-strong cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
-                    setQuery("");
-                    setSuggestions([]);
-                    inputRef.current?.focus();
+                    if (!speechSupported) {
+                      setError("Voice search is not supported in this browser.");
+                      return;
+                    }
+                    setError(null);
+                    toggleSpeech();
                   }}
-                  aria-label="Clear search query"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-ink-muted hover:text-ink-strong cursor-pointer"
+                  title={
+                    !speechSupported
+                      ? "Voice search unavailable in this browser"
+                      : isListening
+                        ? "Stop voice search"
+                        : "Search by voice"
+                  }
+                  aria-label={isListening ? "Stop voice search" : "Search by voice"}
+                  className={`p-1.5 rounded-full transition cursor-pointer ${
+                    isListening
+                      ? "bg-rose-500 text-white animate-pulse"
+                      : "text-ink-muted hover:bg-surface-hover hover:text-accent-text"
+                  }`}
                 >
-                  <X className="w-3.5 h-3.5" />
+                  {isListening ? (
+                    <MicOff className="w-4 h-4" />
+                  ) : (
+                    <Mic className="w-4 h-4" />
+                  )}
                 </button>
-              )}
+              </div>
 
               {showSuggestions && suggestions.length > 0 && (
                 <ul
@@ -334,7 +405,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
           </form>
 
           {/* Google Search Tabs: All | News | Images | AI Overview */}
-          <div className="flex items-center gap-1 mt-3 overflow-x-auto">
+          <div className="flex items-center gap-1 mt-3 overflow-x-auto no-scrollbar">
             {(
               [
                 { id: "all", label: "All", icon: <Search className="w-3.5 h-3.5" /> },
@@ -372,7 +443,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
         </div>
 
         {/* Search Results Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5 bg-canvas/30">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-5 bg-canvas/30">
           {error && (
             <div className="rounded-xl bg-rose-500/10 border border-rose-500/20 p-4 text-sm text-rose-600 dark:text-rose-400">
               {error}
@@ -404,8 +475,8 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
               {/* Instant Live Weather/Crypto/Forex Box */}
               {searchData.liveAnswerBox && (
                 <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-sm text-ink-strong whitespace-pre-wrap">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mb-1">
-                    Live Real-Time Answer
+                  <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 mb-1">
+                    Live answer
                   </div>
                   {searchData.liveAnswerBox}
                 </div>
@@ -452,14 +523,17 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                       >
                         <a
                           href={item.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="group block"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            openLink(item.url, item.title);
+                          }}
+                          className="group block cursor-pointer"
                         >
                           <div className="flex items-center gap-2 text-xs text-ink-muted mb-1">
                             <img
                               src={item.faviconUrl}
                               alt=""
+                              referrerPolicy="no-referrer"
                               className="w-4 h-4 rounded-sm shrink-0 bg-surface-raised"
                               loading="lazy"
                               onError={(e) => {
@@ -494,9 +568,11 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                       or{" "}
                       <a
                         href={googleExternalUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-accent-text underline"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          openLink(googleExternalUrl, `Google: ${searchData?.query || query.trim()}`);
+                        }}
+                        className="text-accent-text underline cursor-pointer"
                       >
                         Google.com
                       </a>{" "}
@@ -512,12 +588,16 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                       <img
                         src={searchData.knowledgeCard.imageUrl}
                         alt={searchData.knowledgeCard.title}
+                        referrerPolicy="no-referrer"
                         className="w-full max-h-44 object-cover rounded-xl border border-line"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).style.display = "none";
+                        }}
                       />
                     )}
                     <div>
-                      <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-                        Knowledge Panel · {searchData.knowledgeCard.sourceLabel}
+                      <div className="text-xs font-medium text-ink-muted">
+                        Knowledge panel · {searchData.knowledgeCard.sourceLabel}
                       </div>
                       <h3 className="text-base font-bold text-ink-strong mt-0.5">
                         {searchData.knowledgeCard.title}
@@ -528,9 +608,11 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                     </div>
                     <a
                       href={searchData.knowledgeCard.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-accent-text hover:underline"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        openLink(searchData.knowledgeCard!.url, searchData.knowledgeCard!.title);
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-accent-text hover:underline cursor-pointer"
                     >
                       <span>Read more on Wikipedia</span>
                       <ExternalLink className="w-3 h-3" />
@@ -571,17 +653,23 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                   <a
                     key={`${news.url}-${idx}`}
                     href={news.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group flex items-start justify-between gap-3 rounded-xl border border-line bg-surface p-4 hover:border-accent-line transition"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      openLink(news.url, news.title);
+                    }}
+                    className="group flex items-start justify-between gap-3 rounded-xl border border-line bg-surface p-4 hover:border-accent-line transition cursor-pointer"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-xs text-ink-muted mb-1">
                         <img
                           src={news.faviconUrl}
                           alt=""
+                          referrerPolicy="no-referrer"
                           className="w-4 h-4 rounded-sm shrink-0"
                           loading="lazy"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = "none";
+                          }}
                         />
                         <span className="font-semibold text-ink-strong">{news.publisher}</span>
                         {news.pubDate && (
@@ -614,6 +702,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                   <img
                     src={selectedImage.fullUrl}
                     alt={selectedImage.title}
+                    referrerPolicy="no-referrer"
                     className="max-h-64 rounded-xl object-contain bg-surface-raised"
                   />
                   <div className="flex-1 min-w-0 space-y-2 text-center sm:text-left">
@@ -623,9 +712,11 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                     <div className="flex flex-wrap gap-2 justify-center sm:justify-start">
                       <a
                         href={selectedImage.sourceUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover transition"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          openLink(selectedImage.sourceUrl, selectedImage.title);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover transition cursor-pointer"
                       >
                         <span>Open Source</span>
                         <ExternalLink className="w-3 h-3" />
@@ -656,6 +747,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                           src={img.thumbUrl}
                           alt={img.title}
                           loading="lazy"
+                          referrerPolicy="no-referrer"
                           className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-200"
                         />
                       </div>
@@ -750,9 +842,11 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
             {(searchData?.query || query.trim()) && (
               <a
                 href={googleExternalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="sm:hidden inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink"
+                onClick={(e) => {
+                  e.preventDefault();
+                  openLink(googleExternalUrl, `Google: ${searchData?.query || query.trim()}`);
+                }}
+                className="sm:hidden inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-ink cursor-pointer"
               >
                 <span>Google.com</span>
                 <ExternalLink className="w-3 h-3" />

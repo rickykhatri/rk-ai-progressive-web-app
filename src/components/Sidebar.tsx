@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import type { AssistantPersona, ChatThread } from "../types/chat";
+import { useInAppBrowser } from "./InAppBrowserModal";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { RkLogo } from "./RkLogo";
 
@@ -69,6 +70,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenEventsAlarms,
   activeAlarmCount = 0,
 }) => {
+  const { openLink } = useInAppBrowser();
   const [query, setQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
@@ -313,40 +315,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onOpenStudio?.();
               onClose();
             }}
-            className="flex w-full min-h-[40px] items-center justify-center gap-2 rounded-xl border border-accent-line bg-accent-soft px-3 text-xs font-semibold text-accent-text hover:bg-accent-soft/80 transition cursor-pointer whitespace-nowrap"
+            className="flex w-full min-h-[42px] items-center justify-center gap-2 rounded-xl border border-accent-line bg-accent-soft px-3 text-xs font-semibold text-accent-text hover:bg-accent-soft/80 active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
           >
             <Sparkles className="w-3.5 h-3.5 shrink-0" />
             <span>Creation Studio</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              onOpenGoogleSearch?.();
-              onClose();
-            }}
-            className="flex w-full min-h-[40px] items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink-strong hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
-          >
-            <Globe className="w-3.5 h-3.5 text-accent-text shrink-0" />
-            <span>Search on Google</span>
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenGoogleSearch?.();
+                onClose();
+              }}
+              className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 text-xs font-medium text-ink-strong hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
+            >
+              <Globe className="w-3.5 h-3.5 text-accent-text shrink-0" />
+              <span>Google</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              onOpenEventsAlarms?.("alarms");
-              onClose();
-            }}
-            className="flex w-full min-h-[40px] items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink-strong hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
-          >
-            <AlarmClock className="w-3.5 h-3.5 text-accent-text shrink-0" />
-            <span>Events & Alarms</span>
-            {activeAlarmCount > 0 && (
-              <span className="ml-0.5 inline-flex items-center justify-center rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-bold text-accent-text tabular-nums">
-                {activeAlarmCount}
-              </span>
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                onOpenEventsAlarms?.("alarms");
+                onClose();
+              }}
+              className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 text-xs font-medium text-ink-strong hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
+            >
+              <AlarmClock className="w-3.5 h-3.5 text-accent-text shrink-0" />
+              <span>Alarms</span>
+              {activeAlarmCount > 0 && (
+                <span className="text-[11px] font-semibold text-accent-text tabular-nums">
+                  · {activeAlarmCount}
+                </span>
+              )}
+            </button>
+          </div>
 
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -355,7 +359,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onOpenAssistants();
                 onClose();
               }}
-              className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
+              className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 text-xs font-medium text-ink hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
             >
               <Sparkles className="w-3.5 h-3.5 text-accent-text shrink-0" />
               <span>Assistants</span>
@@ -367,7 +371,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onOpenSettings();
                 onClose();
               }}
-              className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
+              className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 text-xs font-medium text-ink hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
             >
               <Settings className="w-3.5 h-3.5 text-ink-muted shrink-0" />
               <span>Settings</span>
@@ -378,9 +382,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             Designed and Developed by{" "}
             <a
               href="https://rickykhatri.github.io/ricky-khatri-cv/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-ink-strong hover:text-accent-text underline underline-offset-2 transition-colors"
+              onClick={(e) => {
+                e.preventDefault();
+                openLink("https://rickykhatri.github.io/ricky-khatri-cv/", "Ricky Khatri — CV");
+              }}
+              className="font-medium text-ink-strong hover:text-accent-text underline underline-offset-2 transition-colors cursor-pointer"
             >
               Ricky Khatri
             </a>

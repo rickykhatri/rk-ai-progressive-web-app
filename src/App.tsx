@@ -9,6 +9,7 @@ import {
   EventsAlarmsModal,
 } from "./components/EventsAlarmsModal";
 import { GoogleSearchModal } from "./components/GoogleSearchModal";
+import { InAppBrowserProvider } from "./components/InAppBrowserModal";
 import { MediaStudioModal } from "./components/MediaStudioModal";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { SettingsModal } from "./components/SettingsModal";
@@ -698,7 +699,8 @@ export default function App() {
   );
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-canvas text-ink transition-colors duration-200">
+    <InAppBrowserProvider onSendToChat={(prompt) => handleSendMessage(prompt, [])}>
+      <div className="flex h-dvh w-full overflow-hidden bg-canvas text-ink transition-colors duration-200">
       <Sidebar
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -855,6 +857,7 @@ export default function App() {
         onSnooze={handleSnoozeAlarm}
         onDismiss={handleDismissAlarm}
       />
-    </div>
+      </div>
+    </InAppBrowserProvider>
   );
 }

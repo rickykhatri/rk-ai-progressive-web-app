@@ -17,6 +17,7 @@ import {
 import type { ChatSettings, ModelId, ThemePreference, ThinkingLevel } from "../types/chat";
 import { usePWAInstall } from "../hooks/usePWAInstall";
 import { useOnlineStatus } from "../hooks/useOnlineStatus";
+import { useInAppBrowser } from "./InAppBrowserModal";
 import { PWAInstallButton } from "./PWAInstallButton";
 
 interface SettingsModalProps {
@@ -138,6 +139,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClearAllChats,
   totalChats,
 }) => {
+  const { openLink } = useInAppBrowser();
   const [confirmClear, setConfirmClear] = useState(false);
   const [mcpStatus, setMcpStatus] = useState<McpStatusState | null>(null);
   const [mcpLoading, setMcpLoading] = useState(false);
@@ -192,6 +194,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const models: Array<{ id: ModelId; label: string; detail: string }> = [
@@ -208,6 +219,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
       role="dialog"
       aria-modal="true"
@@ -563,9 +577,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               Designed and Developed by{" "}
               <a
                 href="https://rickykhatri.github.io/ricky-khatri-cv/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-medium text-accent-text hover:underline underline-offset-2"
+                onClick={(e) => {
+                  e.preventDefault();
+                  openLink("https://rickykhatri.github.io/ricky-khatri-cv/", "Ricky Khatri — CV");
+                }}
+                className="font-medium text-accent-text hover:underline underline-offset-2 cursor-pointer"
               >
                 Ricky Khatri
               </a>

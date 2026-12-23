@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
+import { sanitizeHttpUrl, useInAppBrowser } from "./InAppBrowserModal";
 
 interface CodeBlockProps {
   language?: string;
@@ -55,6 +56,7 @@ interface MarkdownRendererProps {
 }
 
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
+  const { openLink } = useInAppBrowser();
   return (
     <div className="prose-rk text-[15px] leading-relaxed text-ink break-words">
       <ReactMarkdown
@@ -83,16 +85,22 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) =
             <ol className="mb-3 list-decimal pl-5 space-y-1.5">{children}</ol>
           ),
           li: ({ children }) => <li className="leading-relaxed">{children}</li>,
-          a: ({ href, children }) => (
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-accent-text underline underline-offset-2 hover:opacity-80"
-            >
-              {children}
-            </a>
-          ),
+          a: ({ href, children }) => {
+            const safe = sanitizeHttpUrl(href);
+            if (!safe) return <span className="text-ink-muted">{children}</span>;
+            return (
+              <a
+                href={safe}
+                onClick={(e) => {
+                  e.preventDefault();
+                  openLink(safe, typeof children === "string" ? children : undefined);
+                }}
+                className="text-accent-text underline underline-offset-2 hover:opacity-80 cursor-pointer"
+              >
+                {children}
+              </a>
+            );
+          },
           blockquote: ({ children }) => (
             <blockquote className="my-3 rounded-xl border border-line bg-surface-raised/60 px-4 py-2.5 text-ink">
               {children}

@@ -9,7 +9,9 @@ import {
   FileSearch,
   FileSpreadsheet,
   FileText,
+  Film,
   Globe,
+  Image as ImageIcon,
   Loader2,
   Menu,
   Mic,
@@ -34,6 +36,7 @@ import type {
 import { STARTER_PROMPTS } from "../data/assistants";
 import { useSpeechInput } from "../hooks/useSpeechInput";
 import { MarkdownRenderer } from "./MarkdownRenderer";
+import { useInAppBrowser } from "./InAppBrowserModal";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { RkLogo } from "./RkLogo";
 
@@ -234,6 +237,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   onOpenEventsAlarms,
   activeAlarmCount = 0,
 }) => {
+  const { openLink } = useInAppBrowser();
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -490,18 +494,18 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => onOpenEventsAlarms?.("alarms")}
-            title="Open Events & Alarms Window"
-            aria-label="Open Events & Alarms Window"
-            className="min-h-[40px] px-2.5 sm:px-3 flex items-center gap-1.5 rounded-xl border border-line bg-surface text-xs font-medium text-ink hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
+            title="Open Events & Alarms"
+            aria-label="Open Events & Alarms"
+            className="min-h-[40px] px-2.5 sm:px-3 flex items-center gap-1.5 rounded-xl border border-line bg-surface text-xs font-medium text-ink hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer whitespace-nowrap shrink-0"
           >
             <AlarmClock className="w-3.5 h-3.5 text-accent-text shrink-0" />
-            <span className="hidden sm:inline">Events & Alarms</span>
+            <span className="hidden md:inline">Alarms &amp; Events</span>
             {activeAlarmCount > 0 && (
-              <span className="inline-flex items-center justify-center rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-bold text-accent-text tabular-nums">
+              <span className="text-[11px] font-semibold text-accent-text tabular-nums">
                 {activeAlarmCount}
               </span>
             )}
@@ -509,14 +513,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           <button
             type="button"
             onClick={() => onOpenStudio?.()}
-            title="Open Creation Studio (AI Image, Motion Video, PDF)"
+            title="Open Creation Studio"
             aria-label="Open Creation Studio"
-            className="min-h-[40px] px-3 flex items-center gap-1.5 rounded-xl border border-line bg-surface text-xs font-medium text-ink hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
+            className="min-h-[40px] px-2.5 sm:px-3 flex items-center gap-1.5 rounded-xl border border-line bg-surface text-xs font-medium text-ink hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer whitespace-nowrap shrink-0"
           >
             <Sparkles className="w-3.5 h-3.5 text-accent-text shrink-0" />
-            <span className="hidden xs:inline">Studio</span>
+            <span className="hidden md:inline">Studio</span>
           </button>
-          <div className="hidden sm:block">
+          <div className="hidden lg:block shrink-0">
             <PWAInstallButton compact />
           </div>
           {thread && messages.length > 0 ? (
@@ -577,9 +581,11 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               Fast, offline-ready Smart Chat PWA · Designed and Developed by{" "}
               <a
                 href="https://rickykhatri.github.io/ricky-khatri-cv/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-medium text-accent-text hover:underline underline-offset-2"
+                onClick={(e) => {
+                  e.preventDefault();
+                  openLink("https://rickykhatri.github.io/ricky-khatri-cv/", "Ricky Khatri — CV");
+                }}
+                className="font-medium text-accent-text hover:underline underline-offset-2 cursor-pointer"
               >
                 Ricky Khatri
               </a>
@@ -621,42 +627,50 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   Open Studio &rarr;
                 </button>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-2.5 text-center hover:border-accent hover:bg-surface-hover transition cursor-pointer"
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-3 text-center hover:border-accent-line hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer"
                 >
-                  <FileSearch className="w-5 h-5 text-accent-text" />
-                  <span className="text-xs font-medium text-ink-strong">Read Any File</span>
-                  <span className="text-[10px] text-ink-muted leading-tight">PDF, Excel, Word, Img</span>
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
+                    <FileSearch className="w-4 h-4" />
+                  </div>
+                  <span className="text-xs font-semibold text-ink-strong">Read File</span>
+                  <span className="text-[11px] text-ink-muted leading-tight">PDF, Excel, Word</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenStudio?.("image")}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-2.5 text-center hover:border-accent hover:bg-surface-hover transition cursor-pointer"
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-3 text-center hover:border-accent-line hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer"
                 >
-                  <span className="text-lg leading-none">🎨</span>
-                  <span className="text-xs font-medium text-ink-strong">Create Image</span>
-                  <span className="text-[10px] text-ink-muted leading-tight">Free AI Art</span>
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
+                    <ImageIcon className="w-4 h-4" />
+                  </div>
+                  <span className="text-xs font-semibold text-ink-strong">Create Image</span>
+                  <span className="text-[11px] text-ink-muted leading-tight">AI Artwork</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenStudio?.("video")}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-2.5 text-center hover:border-accent hover:bg-surface-hover transition cursor-pointer"
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-3 text-center hover:border-accent-line hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer"
                 >
-                  <span className="text-lg leading-none">🎬</span>
-                  <span className="text-xs font-medium text-ink-strong">Create Video</span>
-                  <span className="text-[10px] text-ink-muted leading-tight">Motion Studio</span>
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
+                    <Film className="w-4 h-4" />
+                  </div>
+                  <span className="text-xs font-semibold text-ink-strong">Create Video</span>
+                  <span className="text-[11px] text-ink-muted leading-tight">Motion Studio</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenStudio?.("pdf")}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-2.5 text-center hover:border-accent hover:bg-surface-hover transition cursor-pointer"
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-3 text-center hover:border-accent-line hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer"
                 >
-                  <span className="text-lg leading-none">📄</span>
-                  <span className="text-xs font-medium text-ink-strong">Create PDF</span>
-                  <span className="text-[10px] text-ink-muted leading-tight">Styled Export</span>
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
+                    <FileText className="w-4 h-4" />
+                  </div>
+                  <span className="text-xs font-semibold text-ink-strong">Create PDF</span>
+                  <span className="text-[11px] text-ink-muted leading-tight">Styled Export</span>
                 </button>
               </div>
             </div>
@@ -797,9 +811,11 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                             <a
                               key={`${src.url}-${sIdx}`}
                               href={src.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink hover:border-accent-line hover:text-accent-text transition max-w-[240px]"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                openLink(src.url, src.title);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink hover:border-accent-line hover:text-accent-text transition max-w-[240px] cursor-pointer"
                             >
                               <ExternalLink className="w-3 h-3 shrink-0" />
                               <span className="truncate">
@@ -1018,7 +1034,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           />
 
           <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
-            <div className="flex items-center gap-1 flex-wrap">
+            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0 flex-1 py-0.5">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1035,24 +1051,24 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 onClick={() => fileInputRef.current?.click()}
                 title="Upload PDF, Excel, Word, Image, or Text file to read & explain"
                 aria-label="Upload PDF, Excel, Word, Image, or Text file"
-                className="min-h-[40px] px-2.5 flex items-center justify-center gap-1.5 rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer"
+                className="min-h-[38px] px-2.5 flex items-center justify-center gap-1.5 rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Paperclip className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline text-xs font-medium">Read File</span>
+                <span className="hidden sm:inline text-xs font-medium">File</span>
               </button>
 
               <button
                 type="button"
                 onClick={onToggleSearch}
-                title="Toggle 100% Free Live Real-Time Web Data Access"
-                className={`min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                title="Toggle Live Real-Time Web Data"
+                className={`min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                   useSearch
                     ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 font-semibold"
                     : "text-ink-muted hover:bg-surface-hover hover:text-ink-strong"
                 }`}
               >
                 <Globe className="w-3.5 h-3.5 shrink-0" />
-                <span>Live Web</span>
+                <span>Web</span>
               </button>
 
               <button
@@ -1060,7 +1076,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 onClick={() => onOpenGoogleSearch?.(draft.trim() || undefined)}
                 title="Search anything on Google in app"
                 aria-label="Search anything on Google"
-                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap"
+                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Search className="w-3.5 h-3.5 text-accent-text shrink-0" />
                 <span>Google</span>
@@ -1071,12 +1087,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 onClick={() => onOpenEventsAlarms?.("alarms")}
                 title="Open Events & Alarms Window"
                 aria-label="Open Events & Alarms Window"
-                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap"
+                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <AlarmClock className="w-3.5 h-3.5 text-accent-text shrink-0" />
-                <span>Alarms & Events</span>
+                <span>Alarms</span>
                 {activeAlarmCount > 0 && (
-                  <span className="inline-flex items-center justify-center rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-bold text-accent-text tabular-nums">
+                  <span className="text-[11px] font-semibold text-accent-text tabular-nums">
                     {activeAlarmCount}
                   </span>
                 )}
@@ -1085,9 +1101,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               <button
                 type="button"
                 onClick={onToggleMcp}
-                title="Toggle RK chat MCP Server tools in chat"
+                title="Toggle MCP Server tools in chat"
                 aria-label="Toggle MCP Server tools"
-                className={`min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                className={`min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
                   useMcp
                     ? "bg-accent-soft text-accent-text border border-accent-line font-semibold"
                     : "text-ink-muted hover:bg-surface-hover hover:text-ink-strong"
@@ -1101,7 +1117,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 type="button"
                 onClick={handleComposerPDF}
                 title="Create a PDF document or download current chat as PDF"
-                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap"
+                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <FileText className="w-3.5 h-3.5 text-accent-text shrink-0" />
                 <span>PDF</span>
@@ -1110,7 +1126,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               <div
                 role="group"
                 aria-label="Model speed and depth"
-                className="flex items-center rounded-xl bg-surface-raised p-0.5"
+                className="flex items-center rounded-xl bg-surface-raised p-0.5 shrink-0 ml-0.5"
               >
                 <button
                   type="button"

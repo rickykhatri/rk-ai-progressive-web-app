@@ -8,6 +8,7 @@ import { getFreeRealtimeData, type RealtimeDataResult } from "./src/utils/freeRe
 import { parseUploadedFile } from "./src/utils/fileParser.ts";
 import { callMcpTool, getMcpStatus, type McpToolDefinition } from "./src/utils/mcpClient.ts";
 import { fetchGoogleSuggestions, runBrowserStyleSearch } from "./src/utils/webSearchEngine.ts";
+import { fetchReadablePage } from "./src/utils/pageReader.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -254,6 +255,24 @@ async function startServer() {
       res.status(500).json({
         error: err instanceof Error ? err.message : "Failed to complete web search.",
       });
+    }
+  });
+
+  app.post("/api/fetch-page", async (req: Request, res: Response) => {
+    const { url } = (req.body ?? {}) as { url?: unknown };
+    if (typeof url !== "string" || !url.trim() || url.length > 2048) {
+      res.status(400).json({ error: "A valid web URL is required." });
+      return;
+    }
+    try {
+      const page = await fetchReadablePage(url.trim());
+      res.json(page);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to load web page.";
+      const isValidation = /Invalid URL|Only http|Local or internal|Private or loopback|restricted network/i.test(
+        msg
+      );
+      res.status(isValidation ? 400 : 502).json({ error: msg });
     }
   });
 

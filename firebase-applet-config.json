@@ -3,6 +3,7 @@
   "appId": "1:23799471696:web:93987edc3abb068dc1bb55",
   "apiKey": "AIzaSyBnv1y97ihyGsw7jjsrs4SK5FgnfcllaWQ",
   "authDomain": "peaceful-sound-d6t0w.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-rkai-58a71c7b-fdf2-4129-9332-000565fae906",
   "storageBucket": "peaceful-sound-d6t0w.firebasestorage.app",
   "messagingSenderId": "23799471696",
   "measurementId": "",
