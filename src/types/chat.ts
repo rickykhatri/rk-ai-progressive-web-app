@@ -62,6 +62,7 @@ export interface ChatSettings {
   defaultModel: ModelId;
   thinkingLevel: ThinkingLevel;
   useSearchByDefault: boolean;
+  useMcpByDefault?: boolean;
   theme: ThemePreference;
 }
 

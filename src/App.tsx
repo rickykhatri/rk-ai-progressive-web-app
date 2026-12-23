@@ -4,6 +4,7 @@ import { useOnlineStatus } from "./hooks/useOnlineStatus";
 import { useTheme } from "./hooks/useTheme";
 import { AssistantsModal } from "./components/AssistantsModal";
 import { ChatViewport } from "./components/ChatViewport";
+import { GoogleSearchModal } from "./components/GoogleSearchModal";
 import { MediaStudioModal } from "./components/MediaStudioModal";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { SettingsModal } from "./components/SettingsModal";
@@ -27,6 +28,7 @@ const DEFAULT_SETTINGS: ChatSettings = {
   defaultModel: "gemini-3.5-flash-lite",
   thinkingLevel: "low",
   useSearchByDefault: false,
+  useMcpByDefault: true,
   theme: "dark",
 };
 
@@ -77,11 +79,14 @@ export default function App() {
   const [draftPersonaId, setDraftPersonaId] = useState<string>("general");
   const [draftModel, setDraftModel] = useState<ModelId>(settings.defaultModel);
   const [useSearch, setUseSearch] = useState<boolean>(settings.useSearchByDefault);
+  const [useMcp, setUseMcp] = useState<boolean>(settings.useMcpByDefault !== false);
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [assistantsOpen, setAssistantsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
+  const [googleSearchOpen, setGoogleSearchOpen] = useState(false);
+  const [googleSearchQuery, setGoogleSearchQuery] = useState("");
   const [studioTab, setStudioTab] = useState<"image" | "video" | "pdf">("image");
   const [isGenerating, setIsGenerating] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string>("Generating...");
@@ -156,7 +161,8 @@ export default function App() {
     setActiveThreadId(null);
     setDraftModel(settings.defaultModel);
     setUseSearch(settings.useSearchByDefault);
-  }, [settings.defaultModel, settings.useSearchByDefault]);
+    setUseMcp(settings.useMcpByDefault !== false);
+  }, [settings.defaultModel, settings.useSearchByDefault, settings.useMcpByDefault]);
 
   const handleOpenStudio = useCallback((tab: "image" | "video" | "pdf" = "image") => {
     setStudioTab(tab);
@@ -221,6 +227,7 @@ export default function App() {
             thinkingLevel: settings.thinkingLevel,
             systemInstruction: persona.systemInstruction,
             useSearch: enableSearch,
+            useMcp,
             clientTime,
             messages: conversationMessages.map((m) => ({
               role: m.role,
@@ -321,7 +328,7 @@ export default function App() {
         }
       }
     },
-    [settings.thinkingLevel]
+    [settings.thinkingLevel, useMcp]
   );
 
   const handleSendMessage = useCallback(
@@ -552,6 +559,10 @@ export default function App() {
         onOpenAssistants={() => setAssistantsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenStudio={handleOpenStudio}
+        onOpenGoogleSearch={() => {
+          setGoogleSearchQuery("");
+          setGoogleSearchOpen(true);
+        }}
       />
 
       <ChatViewport
@@ -560,6 +571,7 @@ export default function App() {
         personas={allPersonas}
         activeModel={activeModel}
         useSearch={useSearch}
+        useMcp={useMcp}
         isGenerating={isGenerating}
         streamStatus={streamStatus}
         isOnline={isOnline}
@@ -568,6 +580,13 @@ export default function App() {
         onSelectPersona={handleSelectPersona}
         onChangeModel={handleChangeModel}
         onToggleSearch={() => setUseSearch((v) => !v)}
+        onToggleMcp={() => {
+          setUseMcp((prev) => {
+            const next = !prev;
+            setSettings((s) => ({ ...s, useMcpByDefault: next }));
+            return next;
+          });
+        }}
         onSendMessage={handleSendMessage}
         onStopGenerating={handleStopGenerating}
         onRegenerateLast={handleRegenerateLast}
@@ -575,6 +594,10 @@ export default function App() {
           if (activeThread) handleExportThread(activeThread.id);
         }}
         onOpenStudio={handleOpenStudio}
+        onOpenGoogleSearch={(initialQuery) => {
+          setGoogleSearchQuery(initialQuery || "");
+          setGoogleSearchOpen(true);
+        }}
       />
 
       <OfflineIndicator />
@@ -606,7 +629,12 @@ export default function App() {
         isOpen={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         settings={settings}
-        onUpdateSettings={(next) => setSettings((prev) => ({ ...prev, ...next }))}
+        onUpdateSettings={(next) => {
+          setSettings((prev) => ({ ...prev, ...next }));
+          if (typeof next.useMcpByDefault === "boolean") {
+            setUseMcp(next.useMcpByDefault);
+          }
+        }}
         onExportAll={() =>
           downloadFile(
             `rk-ai-backup-${new Date().toISOString().slice(0, 10)}.json`,
@@ -626,6 +654,15 @@ export default function App() {
         onClose={() => setStudioOpen(false)}
         activeThread={activeThread}
         initialTab={studioTab}
+      />
+
+      <GoogleSearchModal
+        isOpen={googleSearchOpen}
+        onClose={() => setGoogleSearchOpen(false)}
+        initialQuery={googleSearchQuery}
+        onSendToChat={(prompt) => {
+          handleSendMessage(prompt, []);
+        }}
       />
     </div>
   );

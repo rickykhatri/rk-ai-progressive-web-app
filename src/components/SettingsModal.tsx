@@ -1,5 +1,19 @@
-import React, { useState } from "react";
-import { Check, Download, Moon, Smartphone, Sparkles, Sun, Terminal, Trash2, X } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import {
+  AlertCircle,
+  Check,
+  Download,
+  Loader2,
+  Moon,
+  Plug,
+  RefreshCw,
+  Smartphone,
+  Sparkles,
+  Sun,
+  Terminal,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { ChatSettings, ModelId, ThemePreference, ThinkingLevel } from "../types/chat";
 import { usePWAInstall } from "../hooks/usePWAInstall";
 import { useOnlineStatus } from "../hooks/useOnlineStatus";
@@ -99,6 +113,22 @@ const THEME_OPTIONS: ThemeOption[] = [
   },
 ];
 
+interface McpToolInfo {
+  name: string;
+  description: string;
+  inputSchema?: {
+    required?: string[];
+  };
+}
+
+interface McpStatusState {
+  ok: boolean;
+  url: string;
+  serverInfo?: { name: string; version: string };
+  tools: McpToolInfo[];
+  error?: string;
+}
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
@@ -109,8 +139,58 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   totalChats,
 }) => {
   const [confirmClear, setConfirmClear] = useState(false);
+  const [mcpStatus, setMcpStatus] = useState<McpStatusState | null>(null);
+  const [mcpLoading, setMcpLoading] = useState(false);
+  const [testingTool, setTestingTool] = useState<string | null>(null);
+  const [toolOutput, setToolOutput] = useState<{ name: string; ok: boolean; text: string } | null>(null);
   const { isInstalled, isInstallable, isIOS } = usePWAInstall();
   const isOnline = useOnlineStatus();
+
+  const fetchMcpStatus = async (refresh = false) => {
+    setMcpLoading(true);
+    try {
+      const res = await fetch(`/api/mcp/status${refresh ? "?refresh=1" : ""}`);
+      const data = (await res.json()) as McpStatusState;
+      setMcpStatus(data);
+    } catch {
+      setMcpStatus({
+        ok: false,
+        url: "https://rkchat-ai.duckdns.org/mcp",
+        tools: [],
+        error: "Unable to check MCP server status.",
+      });
+    } finally {
+      setMcpLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) {
+      void fetchMcpStatus(false);
+    }
+  }, [isOpen]);
+
+  const handleTestTool = async (toolName: string) => {
+    setTestingTool(toolName);
+    setToolOutput(null);
+    try {
+      const res = await fetch("/api/mcp/call", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: toolName, arguments: {} }),
+      });
+      const data = (await res.json()) as { ok?: boolean; text?: string; error?: string };
+      setToolOutput({
+        name: toolName,
+        ok: Boolean(data.ok),
+        text: data.ok ? data.text || "Completed successfully." : data.error || "Tool call failed.",
+      });
+    } catch {
+      setToolOutput({ name: toolName, ok: false, text: "Network error calling MCP tool." });
+    } finally {
+      setTestingTool(null);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -285,6 +365,123 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 }`}
               />
             </button>
+          </div>
+
+          {/* MCP Server Integration */}
+          <div className="rounded-xl border border-line p-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Plug className="w-4 h-4 text-accent-text shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-ink-strong">
+                    MCP Server Integration
+                  </div>
+                  <div className="text-[11px] text-ink-muted font-mono truncate">
+                    {mcpStatus?.url || "https://rkchat-ai.duckdns.org/mcp"}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void fetchMcpStatus(true)}
+                  disabled={mcpLoading}
+                  title="Refresh MCP server status"
+                  aria-label="Refresh MCP server status"
+                  className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg border border-line text-ink-muted hover:text-ink-strong hover:bg-surface-hover disabled:opacity-50 transition cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${mcpLoading ? "animate-spin" : ""}`} />
+                </button>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.useMcpByDefault !== false}
+                  aria-label="Enable MCP tools in chat"
+                  onClick={() =>
+                    onUpdateSettings({
+                      useMcpByDefault: settings.useMcpByDefault === false,
+                    })
+                  }
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    settings.useMcpByDefault !== false ? "bg-accent" : "bg-line-strong"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                      settings.useMcpByDefault !== false ? "translate-x-6" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+
+            {mcpLoading && !mcpStatus ? (
+              <div className="flex items-center gap-2 text-xs text-ink-muted">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Checking MCP server...</span>
+              </div>
+            ) : mcpStatus?.ok ? (
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Connected to {mcpStatus.serverInfo?.name || "MCP Server"}
+                    {mcpStatus.serverInfo?.version ? ` v${mcpStatus.serverInfo.version}` : ""}
+                    {` · ${mcpStatus.tools.length} ${mcpStatus.tools.length === 1 ? "tool" : "tools"}`}
+                  </span>
+                </div>
+                {mcpStatus.tools.length > 0 && (
+                  <div className="space-y-1.5">
+                    {mcpStatus.tools.map((tool) => {
+                      const hasRequiredArgs = (tool.inputSchema?.required?.length ?? 0) > 0;
+                      return (
+                        <div
+                          key={tool.name}
+                          className="flex items-center justify-between gap-3 rounded-lg bg-surface-raised px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-mono font-semibold text-ink-strong truncate">
+                              {tool.name}
+                            </div>
+                            <div className="text-[11px] text-ink-muted truncate">
+                              {tool.description}
+                            </div>
+                          </div>
+                          {!hasRequiredArgs && (
+                            <button
+                              type="button"
+                              onClick={() => void handleTestTool(tool.name)}
+                              disabled={testingTool === tool.name}
+                              className="min-h-[30px] px-2.5 rounded-lg border border-line bg-surface text-[11px] font-medium text-ink-strong hover:bg-surface-hover disabled:opacity-50 transition cursor-pointer shrink-0"
+                            >
+                              {testingTool === tool.name ? "Running..." : "Test"}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-start gap-2 rounded-lg bg-amber-500/10 border border-amber-500/25 px-3 py-2.5 text-xs text-amber-700 dark:text-amber-300">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{mcpStatus?.error || "MCP server is currently unreachable."}</span>
+              </div>
+            )}
+
+            {toolOutput && (
+              <div
+                className={`rounded-lg border px-3 py-2 text-xs whitespace-pre-wrap max-h-40 overflow-y-auto ${
+                  toolOutput.ok
+                    ? "border-emerald-500/25 bg-emerald-500/5 text-ink"
+                    : "border-rose-500/25 bg-rose-500/5 text-rose-600 dark:text-rose-400"
+                }`}
+              >
+                <div className="font-mono font-semibold mb-1">{toolOutput.name}</div>
+                {toolOutput.text}
+              </div>
+            )}
           </div>
 
           {/* PWA Install & Offline Status */}

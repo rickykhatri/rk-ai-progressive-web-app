@@ -3,6 +3,7 @@ import {
   Check,
   Download,
   FileText,
+  Globe,
   Pencil,
   Pin,
   Plus,
@@ -32,6 +33,7 @@ interface SidebarProps {
   onOpenAssistants: () => void;
   onOpenSettings: () => void;
   onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
+  onOpenGoogleSearch?: () => void;
 }
 
 function formatShortDate(ts: number): string {
@@ -60,6 +62,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenAssistants,
   onOpenSettings,
   onOpenStudio,
+  onOpenGoogleSearch,
 }) => {
   const [query, setQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -309,6 +312,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <Sparkles className="w-3.5 h-3.5 shrink-0" />
             <span>Creation Studio</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onOpenGoogleSearch?.();
+              onClose();
+            }}
+            className="flex w-full min-h-[40px] items-center justify-center gap-2 rounded-xl border border-line bg-surface px-3 text-xs font-semibold text-ink-strong hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
+          >
+            <Globe className="w-3.5 h-3.5 text-accent-text shrink-0" />
+            <span>Search on Google</span>
           </button>
 
           <div className="grid grid-cols-2 gap-2">

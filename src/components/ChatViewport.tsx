@@ -14,8 +14,10 @@ import {
   Mic,
   MicOff,
   Paperclip,
+  Plug,
   Plus,
   RefreshCw,
+  Search,
   Sparkles,
   Square,
   Volume2,
@@ -43,6 +45,7 @@ interface ChatViewportProps {
   personas: AssistantPersona[];
   activeModel: ModelId;
   useSearch: boolean;
+  useMcp: boolean;
   isGenerating: boolean;
   streamStatus: string;
   isOnline: boolean;
@@ -51,6 +54,7 @@ interface ChatViewportProps {
   onSelectPersona: (id: string) => void;
   onChangeModel: (model: ModelId) => void;
   onToggleSearch: () => void;
+  onToggleMcp: () => void;
   onSendMessage: (
     text: string,
     attachments: ChatAttachment[],
@@ -61,6 +65,7 @@ interface ChatViewportProps {
   onRegenerateLast: () => void;
   onExportCurrent: () => void;
   onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
+  onOpenGoogleSearch?: (initialQuery?: string) => void;
 }
 
 const PARSED_DOC_EXTENSIONS = new Set([
@@ -207,6 +212,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   personas,
   activeModel,
   useSearch,
+  useMcp,
   isGenerating,
   streamStatus,
   isOnline,
@@ -215,11 +221,13 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   onSelectPersona,
   onChangeModel,
   onToggleSearch,
+  onToggleMcp,
   onSendMessage,
   onStopGenerating,
   onRegenerateLast,
   onExportCurrent,
   onOpenStudio,
+  onOpenGoogleSearch,
 }) => {
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -465,6 +473,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="text-emerald-600 dark:text-emerald-400 font-medium">Free Live Web</span>
+                </>
+              )}
+              {useMcp && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-accent-text font-medium">MCP</span>
                 </>
               )}
             </div>
@@ -1019,6 +1033,32 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               >
                 <Globe className="w-3.5 h-3.5 shrink-0" />
                 <span>Live Web</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenGoogleSearch?.(draft.trim() || undefined)}
+                title="Search anything on Google in app"
+                aria-label="Search anything on Google"
+                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap"
+              >
+                <Search className="w-3.5 h-3.5 text-accent-text shrink-0" />
+                <span>Google</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleMcp}
+                title="Toggle RK chat MCP Server tools in chat"
+                aria-label="Toggle MCP Server tools"
+                className={`min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                  useMcp
+                    ? "bg-accent-soft text-accent-text border border-accent-line font-semibold"
+                    : "text-ink-muted hover:bg-surface-hover hover:text-ink-strong"
+                }`}
+              >
+                <Plug className="w-3.5 h-3.5 shrink-0" />
+                <span>MCP</span>
               </button>
 
               <button

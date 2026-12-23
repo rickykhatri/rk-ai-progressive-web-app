@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
 import { getFreeRealtimeData, type RealtimeDataResult } from "./src/utils/freeRealtimeData.ts";
 import { parseUploadedFile } from "./src/utils/fileParser.ts";
+import { callMcpTool, getMcpStatus, type McpToolDefinition } from "./src/utils/mcpClient.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -203,6 +204,32 @@ async function startServer() {
     res.redirect(303, "/?shared=1");
   });
 
+  app.get("/api/mcp/status", async (req: Request, res: Response) => {
+    const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+    const status = await getMcpStatus(forceRefresh);
+    res.json(status);
+  });
+
+  app.post("/api/mcp/call", async (req: Request, res: Response) => {
+    const { name, arguments: rawArgs } = (req.body ?? {}) as {
+      name?: unknown;
+      arguments?: unknown;
+    };
+
+    if (typeof name !== "string" || !name.trim()) {
+      res.status(400).json({ ok: false, error: "Missing MCP tool name." });
+      return;
+    }
+
+    const args =
+      rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)
+        ? (rawArgs as Record<string, unknown>)
+        : {};
+
+    const result = await callMcpTool(name, args);
+    res.status(result.ok ? 200 : 502).json(result);
+  });
+
   app.post("/api/parse-file", async (req: Request, res: Response) => {
     const { name, mimeType, dataBase64 } = req.body as {
       name?: string;
@@ -268,6 +295,7 @@ async function startServer() {
       thinkingLevel?: string;
       systemInstruction?: string;
       useSearch?: boolean;
+      useMcp?: boolean;
       clientTime?: {
         timeZone?: string;
         localDateTime?: string;
@@ -424,12 +452,60 @@ async function startServer() {
       };
     });
 
+    // Optional MCP tool discovery (cached & non-blocking if unavailable)
+    const mcpEnabled = body.useMcp !== false;
+    let mcpTools: McpToolDefinition[] = [];
+    let mcpServerName = "RK chat MCP Server";
+    let mcpServerUrl = "";
+
+    if (mcpEnabled) {
+      try {
+        const mcpStatus = await getMcpStatus(false);
+        if (mcpStatus.ok && mcpStatus.tools.length > 0) {
+          mcpTools = mcpStatus.tools;
+          mcpServerName = mcpStatus.serverInfo?.name || mcpServerName;
+          mcpServerUrl = mcpStatus.url;
+        }
+      } catch {
+        // Ignore MCP errors so standard chat always succeeds
+      }
+    }
+
+    const buildMcpToolDeclarations = (tools: McpToolDefinition[]) =>
+      tools.map((t) => ({
+        type: "function" as const,
+        name: t.name,
+        description: t.description,
+        parameters: {
+          type: "object" as const,
+          properties: t.inputSchema.properties ?? {},
+          ...(t.inputSchema.required && t.inputSchema.required.length > 0
+            ? { required: t.inputSchema.required }
+            : {}),
+        },
+      }));
+
     // If free real-time data was already gathered, we don't need to risk Google Search tool quota failure
     const toolSearchNeeded = enableSearch && !freeRealtimeResult.hasData;
 
-    const attempts: Array<{ model: string; useSearch: boolean; delayMs: number }> = [
-      { model: requestedModel, useSearch: toolSearchNeeded, delayMs: 0 },
-      { model: "gemini-3.5-flash-lite", useSearch: false, delayMs: 0 },
+    const attempts: Array<{
+      model: string;
+      useSearch: boolean;
+      useMcpTools: boolean;
+      delayMs: number;
+    }> = [
+      {
+        model: requestedModel,
+        useSearch: toolSearchNeeded,
+        useMcpTools: mcpTools.length > 0,
+        delayMs: 0,
+      },
+      {
+        model: "gemini-3.5-flash-lite",
+        useSearch: false,
+        useMcpTools: false,
+        delayMs: 0,
+      },
     ];
 
     // Deduplicate identical consecutive attempts
@@ -437,7 +513,8 @@ async function startServer() {
       (a, idx, arr) =>
         idx === 0 ||
         a.model !== arr[idx - 1].model ||
-        a.useSearch !== arr[idx - 1].useSearch
+        a.useSearch !== arr[idx - 1].useSearch ||
+        a.useMcpTools !== arr[idx - 1].useMcpTools
     );
 
     let lastError: unknown = null;
@@ -456,22 +533,56 @@ async function startServer() {
         if (closed) break;
       }
 
+      const activeTools: Array<
+        | { type: "google_search" }
+        | {
+            type: "function";
+            name: string;
+            description: string;
+            parameters: Record<string, unknown>;
+          }
+      > = [];
+      if (attempt.useSearch) {
+        activeTools.push({ type: "google_search" });
+      }
+      if (attempt.useMcpTools) {
+        activeTools.push(...buildMcpToolDeclarations(mcpTools));
+      }
+
+      const hasMcpTools = attempt.useMcpTools && mcpTools.length > 0;
+      const systemPrompt = [
+        buildInstruction(attempt.useSearch, fellBackFromSearch),
+        hasMcpTools
+          ? `Connected MCP Server (${mcpServerName}): You have live access to these MCP tools: ${mcpTools
+              .map((t) => `${t.name} (${t.description})`)
+              .join(", ")}. Call the appropriate tool whenever the user asks for information it provides.`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
       let emittedText = false;
       try {
         const stream = await ai.interactions.create(
           {
             model: attempt.model,
             input: turns.length === 1 ? turns[0].content : turns,
-            system_instruction: buildInstruction(attempt.useSearch, fellBackFromSearch),
+            system_instruction: systemPrompt,
             generation_config: { thinking_level: resolveThinkingLevel(attempt.model) },
-            ...(attempt.useSearch ? { tools: [{ type: "google_search" as const }] } : {}),
+            ...(activeTools.length > 0 ? { tools: activeTools } : {}),
             stream: true,
-            store: false,
+            store: hasMcpTools,
           },
           { retries: { strategy: "none" } }
         );
 
         let sources: GroundedSource[] = [];
+        let lastInteractionId: string | undefined;
+        let pendingCalls: Array<{
+          id: string;
+          name: string;
+          arguments?: Record<string, unknown>;
+        }> = [];
 
         for await (const event of stream) {
           if (closed) break;
@@ -480,6 +591,8 @@ async function startServer() {
             const stepType = (event as { step?: { type?: string } }).step?.type;
             if (stepType === "google_search_call") {
               writeEvent({ type: "status", status: "Searching the web..." });
+            } else if (stepType === "function_call") {
+              writeEvent({ type: "status", status: "Calling MCP tool..." });
             } else if (stepType === "thought") {
               writeEvent({ type: "status", status: "Reasoning..." });
             }
@@ -491,7 +604,80 @@ async function startServer() {
             emittedText = true;
             writeEvent({ type: "delta", text: event.delta.text });
           } else if (event.event_type === "interaction.completed" && event.interaction) {
+            lastInteractionId = event.interaction.id;
             sources = extractSources(event.interaction.steps);
+            if (Array.isArray(event.interaction.steps)) {
+              pendingCalls = [];
+              for (const s of event.interaction.steps) {
+                if (s && s.type === "function_call" && typeof s.id === "string" && typeof s.name === "string") {
+                  pendingCalls.push({
+                    id: s.id,
+                    name: s.name,
+                    arguments:
+                      s.arguments && typeof s.arguments === "object" && !Array.isArray(s.arguments)
+                        ? s.arguments
+                        : {},
+                  });
+                }
+              }
+            }
+          }
+        }
+
+        // Execute MCP function calls if the model requested any
+        if (hasMcpTools && pendingCalls.length > 0 && lastInteractionId && !closed) {
+          const toolResults = [];
+          for (const call of pendingCalls) {
+            writeEvent({ type: "status", status: `Running MCP tool: ${call.name}...` });
+            const mcpRes = await callMcpTool(call.name, call.arguments ?? {});
+            toolResults.push({
+              type: "function_result" as const,
+              call_id: call.id,
+              name: call.name,
+              result: mcpRes.ok
+                ? mcpRes.text || "Completed with empty response."
+                : `Tool error: ${mcpRes.error || "Failed to execute MCP tool."}`,
+            });
+          }
+
+          if (mcpServerUrl) {
+            sources.push({
+              title: `MCP: ${mcpServerName}`,
+              url: mcpServerUrl,
+            });
+          }
+
+          const followUpStream = await ai.interactions.create(
+            {
+              model: attempt.model,
+              previous_interaction_id: lastInteractionId,
+              input: toolResults,
+              system_instruction: systemPrompt,
+              generation_config: { thinking_level: resolveThinkingLevel(attempt.model) },
+              tools: activeTools,
+              stream: true,
+              store: false,
+            },
+            { retries: { strategy: "none" } }
+          );
+
+          for await (const event of followUpStream) {
+            if (closed) break;
+            if (
+              event.event_type === "step.delta" &&
+              event.delta?.type === "text" &&
+              event.delta.text
+            ) {
+              emittedText = true;
+              writeEvent({ type: "delta", text: event.delta.text });
+            } else if (event.event_type === "interaction.completed" && event.interaction) {
+              const moreSources = extractSources(event.interaction.steps);
+              for (const ms of moreSources) {
+                if (!sources.some((s) => s.url === ms.url)) {
+                  sources.push(ms);
+                }
+              }
+            }
           }
         }
 
@@ -508,8 +694,8 @@ async function startServer() {
         break;
       } catch (err) {
         lastError = err;
-        // Retry immediately on rate-limit errors (or search failure) when nothing has streamed yet
-        if (!emittedText && isRateLimitError(err) && i < uniqueAttempts.length - 1) {
+        // Retry on rate-limit or tool mismatch when nothing has streamed yet
+        if (!emittedText && i < uniqueAttempts.length - 1) {
           continue;
         }
         break;
