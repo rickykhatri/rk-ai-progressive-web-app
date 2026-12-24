@@ -17,6 +17,13 @@ import { OfflineIndicator } from "./components/OfflineIndicator";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { startAlarmRingtone, stopAlarmRingtone } from "./utils/alarmAudio";
+import {
+  evaluateDueAlarms,
+  loadAlarmsFromIdb,
+  showAlarmSystemNotification,
+  startBackgroundAlarmTicker,
+  syncAlarmsWithServiceWorker,
+} from "./utils/alarmScheduler";
 import { exportThreadToPDF } from "./utils/pdfGenerator";
 import type {
   AlarmItem,
@@ -110,6 +117,8 @@ export default function App() {
   const [streamStatus, setStreamStatus] = useState<string>("Generating...");
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const alarmsRef = useRef<AlarmItem[]>(alarms);
+  alarmsRef.current = alarms;
   const isOnline = useOnlineStatus();
   useTheme(settings.theme);
 
@@ -179,7 +188,82 @@ export default function App() {
     } catch {
       // ignore storage failure
     }
+    void syncAlarmsWithServiceWorker(alarms);
   }, [alarms]);
+
+  // Open Alarms modal when launched from an OS alarm notification (?alarms=1)
+  // and reconcile any background Snooze/Dismiss actions recorded in IndexedDB
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("alarms") === "1") {
+      setEventsAlarmsTab("alarms");
+      setEventsAlarmsOpen(true);
+      params.delete("alarms");
+      const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
+      window.history.replaceState({}, "", cleanUrl);
+    }
+
+    void loadAlarmsFromIdb().then((idbAlarms) => {
+      if (!idbAlarms || idbAlarms.length === 0) return;
+      setAlarms((prev) => {
+        const idbMap = new Map(idbAlarms.map((a) => [a.id, a]));
+        let changed = false;
+        const merged = prev.map((localAlarm) => {
+          const swAlarm = idbMap.get(localAlarm.id);
+          if (!swAlarm) return localAlarm;
+          if (
+            swAlarm.lastTriggeredKey !== localAlarm.lastTriggeredKey ||
+            swAlarm.snoozedUntil !== localAlarm.snoozedUntil ||
+            swAlarm.enabled !== localAlarm.enabled
+          ) {
+            changed = true;
+            return swAlarm;
+          }
+          return localAlarm;
+        });
+        return changed ? merged : prev;
+      });
+    });
+  }, []);
+
+  // Listen for Service Worker alarm actions (Snooze/Dismiss from notification shade)
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data as
+        | {
+            type?: string;
+            action?: "snooze" | "dismiss";
+            alarmId?: string;
+            alarms?: AlarmItem[];
+          }
+        | undefined;
+      if (!data || typeof data !== "object") return;
+
+      if (data.type === "ALARM_ACTION" && Array.isArray(data.alarms)) {
+        alarmsRef.current = data.alarms;
+        setAlarms(data.alarms);
+        stopAlarmRingtone();
+        setRingingAlarm((curr) => (curr && curr.id === data.alarmId ? null : curr));
+      } else if (data.type === "ALARMS_UPDATED_IN_SW" && Array.isArray(data.alarms)) {
+        alarmsRef.current = data.alarms;
+        setAlarms(data.alarms);
+        const swTriggered = (data as { triggered?: AlarmItem[] }).triggered;
+        if (Array.isArray(swTriggered) && swTriggered.length > 0) {
+          setRingingAlarm(swTriggered[0]);
+          startAlarmRingtone(swTriggered[0].tone);
+        }
+      } else if (data.type === "OPEN_ALARMS_MODAL") {
+        setEventsAlarmsTab("alarms");
+        setEventsAlarmsOpen(true);
+      }
+    };
+
+    navigator.serviceWorker.addEventListener("message", handleSwMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -196,69 +280,23 @@ export default function App() {
     if (!alarms.some((a) => a.enabled)) return;
 
     const checkAlarms = () => {
-      const now = new Date();
-      const nowMs = now.getTime();
-      const yyyy = now.getFullYear();
-      const mm = String(now.getMonth() + 1).padStart(2, "0");
-      const dd = String(now.getDate()).padStart(2, "0");
-      const hh = String(now.getHours()).padStart(2, "0");
-      const min = String(now.getMinutes()).padStart(2, "0");
-      const todayKey = `${yyyy}-${mm}-${dd}`;
-      const timeKey = `${hh}:${min}`;
-      const minuteStamp = `${todayKey} ${timeKey}`;
+      const result = evaluateDueAlarms(alarmsRef.current, Date.now());
+      if (!result.changed || result.triggered.length === 0) return;
 
-      let triggered: AlarmItem | null = null;
+      alarmsRef.current = result.nextAlarms;
+      setAlarms(result.nextAlarms);
 
-      setAlarms((prev) => {
-        let changed = false;
-        const next = prev.map((alarm) => {
-          if (!alarm.enabled) return alarm;
+      const ringTarget = result.triggered[0];
+      setRingingAlarm(ringTarget);
+      startAlarmRingtone(ringTarget.tone);
 
-          const snoozeDue =
-            typeof alarm.snoozedUntil === "number" && alarm.snoozedUntil <= nowMs;
-          const scheduleMatch =
-            !alarm.snoozedUntil &&
-            alarm.time === timeKey &&
-            (alarm.repeatDaily || !alarm.date || alarm.date === todayKey) &&
-            alarm.lastTriggeredKey !== minuteStamp;
-
-          if (!snoozeDue && !scheduleMatch) return alarm;
-
-          changed = true;
-          triggered = alarm;
-          return {
-            ...alarm,
-            snoozedUntil: undefined,
-            lastTriggeredKey: minuteStamp,
-          };
-        });
-        return changed ? next : prev;
-      });
-
-      if (triggered) {
-        const ringTarget = triggered as AlarmItem;
-        setRingingAlarm(ringTarget);
-        startAlarmRingtone(ringTarget.tone);
-        if (
-          typeof window !== "undefined" &&
-          "Notification" in window &&
-          Notification.permission === "granted"
-        ) {
-          try {
-            new Notification(`Rk Ai Alarm · ${ringTarget.time}`, {
-              body: ringTarget.label || "Scheduled live alarm is ringing.",
-              tag: `rk-alarm-${ringTarget.id}`,
-            });
-          } catch {
-            // ignore notification error in sandboxed iframes
-          }
-        }
+      for (const due of result.triggered) {
+        void showAlarmSystemNotification(due);
       }
     };
 
     checkAlarms();
-    const id = window.setInterval(checkAlarms, 1000);
-    return () => window.clearInterval(id);
+    return startBackgroundAlarmTicker(checkAlarms);
   }, [alarms]);
 
   const handleCreateAlarm = useCallback(

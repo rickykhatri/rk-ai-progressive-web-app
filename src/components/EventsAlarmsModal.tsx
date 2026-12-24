@@ -28,6 +28,7 @@ import {
   signOutGoogleCalendar,
 } from "../utils/googleCalendarAuth";
 import { previewAlarmTone, unlockAlarmAudio } from "../utils/alarmAudio";
+import { sendTestAlarmNotification } from "../utils/alarmScheduler";
 import { useInAppBrowser } from "./InAppBrowserModal";
 
 interface EventsAlarmsModalProps {
@@ -189,6 +190,7 @@ export const EventsAlarmsModal: React.FC<EventsAlarmsModalProps> = ({
         ? Notification.permission
         : "unsupported"
   );
+  const [notifTestStatus, setNotifTestStatus] = useState<string | null>(null);
 
   // Google Calendar auth & events state
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
@@ -371,15 +373,36 @@ export const EventsAlarmsModal: React.FC<EventsAlarmsModalProps> = ({
     try {
       const perm = await Notification.requestPermission();
       setNotifPermission(perm);
+      if (perm === "granted") {
+        const sent = await sendTestAlarmNotification();
+        if (sent) {
+          setNotifTestStatus("Test notification sent!");
+          setTimeout(() => setNotifTestStatus(null), 3000);
+        }
+      }
     } catch {
       // ignore
     }
+  };
+
+  const handleTestNotification = async () => {
+    unlockAlarmAudio();
+    const sent = await sendTestAlarmNotification();
+    setNotifTestStatus(
+      sent
+        ? "Sent! Check your notification tray."
+        : "Blocked by browser settings."
+    );
+    setTimeout(() => setNotifTestStatus(null), 3500);
   };
 
   const handleSubmitAlarm = (e: React.FormEvent) => {
     e.preventDefault();
     if (!alarmTime) return;
     unlockAlarmAudio();
+    if (notifPermission === "default") {
+      void handleRequestNotifications();
+    }
     onCreateAlarm({
       label: alarmLabel.trim() || "Alarm",
       time: alarmTime,
@@ -393,6 +416,9 @@ export const EventsAlarmsModal: React.FC<EventsAlarmsModalProps> = ({
 
   const handleQuickTimerAlarm = (minutes: number) => {
     unlockAlarmAudio();
+    if (notifPermission === "default") {
+      void handleRequestNotifications();
+    }
     const target = new Date(Date.now() + minutes * 60_000);
     const hh = String(target.getHours()).padStart(2, "0");
     const mm = String(target.getMinutes()).padStart(2, "0");
@@ -701,17 +727,42 @@ export const EventsAlarmsModal: React.FC<EventsAlarmsModalProps> = ({
                   </div>
                 </div>
 
-                {notifPermission === "default" && (
-                  <button
-                    type="button"
-                    onClick={() => void handleRequestNotifications()}
-                    className="inline-flex items-center gap-2 rounded-xl border border-accent-line bg-accent-soft px-3.5 py-2 text-xs font-semibold text-accent-text hover:bg-accent-soft/80 transition cursor-pointer self-start sm:self-center"
-                  >
-                    <Bell className="w-4 h-4" />
-                    <span>Enable Notifications</span>
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                  {notifPermission === "granted" ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleTestNotification()}
+                      className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/15 transition cursor-pointer"
+                    >
+                      <BellRing className="w-4 h-4" />
+                      <span>{notifTestStatus || "Test Background Alert"}</span>
+                    </button>
+                  ) : notifPermission === "default" ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleRequestNotifications()}
+                      className="inline-flex items-center gap-2 rounded-xl border border-accent-line bg-accent px-3.5 py-2 text-xs font-semibold text-white hover:bg-accent-hover transition cursor-pointer shadow-xs"
+                    >
+                      <Bell className="w-4 h-4" />
+                      <span>Enable Background Alerts</span>
+                    </button>
+                  ) : notifPermission === "denied" ? (
+                    <div className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>Allow Notifications in browser settings for background alerts</span>
+                    </div>
+                  ) : null}
+                </div>
               </div>
+
+              {notifPermission === "default" && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-accent-line bg-accent-soft/60 px-3.5 py-2.5 text-xs text-ink">
+                  <Bell className="w-4 h-4 text-accent-text shrink-0 mt-0.5" />
+                  <span>
+                    Turn on <strong>Background Alerts</strong> so alarms still show OS notifications with Snooze &amp; Dismiss even when Rk Ai is minimized or in another tab.
+                  </span>
+                </div>
+              )}
 
               {/* Create New Alarm Form */}
               <form
