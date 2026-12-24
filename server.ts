@@ -276,6 +276,146 @@ async function startServer() {
     }
   });
 
+  app.get("/api/music-search", async (req: Request, res: Response) => {
+    const rawQ = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (!rawQ || rawQ.length > 120) {
+      res.status(400).json({ error: "A valid song query is required.", tracks: [] });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    try {
+      const url = `https://itunes.apple.com/search?term=${encodeURIComponent(
+        rawQ
+      )}&media=music&entity=song&limit=6`;
+      const upstream = await fetch(url, {
+        signal: controller.signal,
+        headers: { Accept: "application/json" },
+      });
+      if (!upstream.ok) {
+        res.status(502).json({ error: "Music search unavailable.", tracks: [] });
+        return;
+      }
+      const data = (await upstream.json()) as {
+        results?: Array<{
+          trackId?: number;
+          trackName?: string;
+          artistName?: string;
+          collectionName?: string;
+          artworkUrl100?: string;
+          previewUrl?: string;
+          trackViewUrl?: string;
+          trackTimeMillis?: number;
+        }>;
+      };
+      const tracks = (data.results ?? [])
+        .filter(
+          (r) =>
+            typeof r.previewUrl === "string" &&
+            r.previewUrl.startsWith("https://") &&
+            typeof r.trackName === "string"
+        )
+        .slice(0, 6)
+        .map((r) => ({
+          id: String(r.trackId ?? `${r.trackName}-${r.artistName}`),
+          title: r.trackName || "Unknown Title",
+          artist: r.artistName || "Unknown Artist",
+          album: r.collectionName || "",
+          artworkUrl: typeof r.artworkUrl100 === "string" && r.artworkUrl100.startsWith("https://")
+            ? r.artworkUrl100.replace("100x100bb", "200x200bb")
+            : "",
+          previewUrl: r.previewUrl!,
+          viewUrl:
+            typeof r.trackViewUrl === "string" && r.trackViewUrl.startsWith("https://")
+              ? r.trackViewUrl
+              : "",
+          durationMs: typeof r.trackTimeMillis === "number" ? r.trackTimeMillis : 0,
+        }));
+
+      res.json({ query: rawQ, tracks });
+    } catch {
+      res.status(502).json({ error: "Unable to search songs right now.", tracks: [] });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+  app.get("/api/video-search", async (req: Request, res: Response) => {
+    const rawQ = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (!rawQ || rawQ.length > 120) {
+      res.status(400).json({ error: "A valid video query is required.", videos: [] });
+      return;
+    }
+
+    const fetchItunesVideos = async (country: string) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7000);
+      try {
+        const url = `https://itunes.apple.com/search?term=${encodeURIComponent(
+          rawQ
+        )}&media=musicVideo&entity=musicVideo&country=${country}&limit=6`;
+        const upstream = await fetch(url, {
+          signal: controller.signal,
+          headers: { Accept: "application/json" },
+        });
+        if (!upstream.ok) return [];
+        const data = (await upstream.json()) as {
+          results?: Array<{
+            trackId?: number;
+            trackName?: string;
+            artistName?: string;
+            collectionName?: string;
+            artworkUrl100?: string;
+            previewUrl?: string;
+            trackViewUrl?: string;
+            trackTimeMillis?: number;
+          }>;
+        };
+        return (data.results ?? [])
+          .filter(
+            (r) =>
+              typeof r.previewUrl === "string" &&
+              r.previewUrl.startsWith("https://") &&
+              typeof r.trackName === "string"
+          )
+          .slice(0, 6)
+          .map((r) => ({
+            id: String(r.trackId ?? `${r.trackName}-${r.artistName}`),
+            title: r.trackName || "Unknown Video",
+            artist: r.artistName || "Unknown Artist",
+            album: r.collectionName || "",
+            artworkUrl:
+              typeof r.artworkUrl100 === "string" && r.artworkUrl100.startsWith("https://")
+                ? r.artworkUrl100.replace("100x100bb", "400x400bb")
+                : "",
+            previewUrl: r.previewUrl!,
+            viewUrl:
+              typeof r.trackViewUrl === "string" && r.trackViewUrl.startsWith("https://")
+                ? r.trackViewUrl
+                : "",
+            durationMs: typeof r.trackTimeMillis === "number" ? r.trackTimeMillis : 0,
+          }));
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    try {
+      let videos = await fetchItunesVideos("US");
+      if (videos.length === 0) {
+        videos = await fetchItunesVideos("IN");
+      }
+      res.json({
+        query: rawQ,
+        videos,
+        youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(rawQ)}`,
+      });
+    } catch {
+      res.status(502).json({ error: "Unable to search videos right now.", videos: [] });
+    }
+  });
+
   const extractBearerToken = (req: Request): string | null => {
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) return null;

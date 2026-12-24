@@ -44,7 +44,7 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ language, value }) => {
           )}
         </button>
       </div>
-      <pre className="overflow-x-auto p-3.5 text-[13px] leading-relaxed font-mono">
+      <pre className="overflow-x-auto p-3.5 text-[14px] leading-relaxed font-mono">
         <code>{value}</code>
       </pre>
     </div>
@@ -58,22 +58,22 @@ interface MarkdownRendererProps {
 export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
   const { openLink } = useInAppBrowser();
   return (
-    <div className="prose-rk text-[15px] leading-relaxed text-ink break-words">
+    <div className="prose-rk text-[16.5px] leading-[1.68] text-ink break-words">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
           h1: ({ children }) => (
-            <h1 className="mt-4 mb-2 text-xl font-semibold text-ink-strong">
+            <h1 className="mt-4 mb-2 text-2xl font-semibold text-ink-strong">
               {children}
             </h1>
           ),
           h2: ({ children }) => (
-            <h2 className="mt-4 mb-2 text-lg font-semibold text-ink-strong">
+            <h2 className="mt-4 mb-2 text-xl font-semibold text-ink-strong">
               {children}
             </h2>
           ),
           h3: ({ children }) => (
-            <h3 className="mt-3 mb-1.5 text-base font-semibold text-ink-strong">
+            <h3 className="mt-3 mb-1.5 text-lg font-semibold text-ink-strong">
               {children}
             </h3>
           ),
@@ -108,7 +108,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) =
           ),
           table: ({ children }) => (
             <div className="my-3 overflow-x-auto rounded-xl border border-line">
-              <table className="w-full border-collapse text-left text-sm tabular-nums">
+              <table className="w-full border-collapse text-left text-[15px] tabular-nums">
                 {children}
               </table>
             </div>
@@ -136,7 +136,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) =
               return <CodeBlock language={match?.[1]} value={raw} />;
             }
             return (
-              <code className="rounded-md bg-code-inline px-1.5 py-0.5 text-[13px] font-mono text-ink-strong">
+              <code className="rounded-md bg-code-inline px-1.5 py-0.5 text-[14px] font-mono text-ink-strong">
                 {children}
               </code>
             );

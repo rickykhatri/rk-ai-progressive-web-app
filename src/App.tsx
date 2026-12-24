@@ -10,6 +10,8 @@ import {
 } from "./components/EventsAlarmsModal";
 import { BookingModal } from "./components/BookingModal";
 import { GoogleSearchModal } from "./components/GoogleSearchModal";
+import { HiddenMusicPlayer } from "./components/HiddenMusicPlayer";
+import { HiddenVideoPlayer } from "./components/HiddenVideoPlayer";
 import { InAppBrowserProvider } from "./components/InAppBrowserModal";
 import type { BookingPrefill } from "./data/bookingData";
 import { MediaStudioModal } from "./components/MediaStudioModal";
@@ -17,6 +19,12 @@ import { OfflineIndicator } from "./components/OfflineIndicator";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { startAlarmRingtone, stopAlarmRingtone } from "./utils/alarmAudio";
+import {
+  detectMusicIntent,
+  detectVideoIntent,
+  type MusicTrack,
+  type VideoTrack,
+} from "./utils/musicIntent";
 import {
   evaluateDueAlarms,
   loadAlarmsFromIdb,
@@ -115,6 +123,17 @@ export default function App() {
   const [studioTab, setStudioTab] = useState<"image" | "video" | "pdf">("image");
   const [isGenerating, setIsGenerating] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string>("Generating...");
+
+  // Hidden on-demand music player state (stays invisible until user asks in chat)
+  const [musicTracks, setMusicTracks] = useState<MusicTrack[]>([]);
+  const [musicIndex, setMusicIndex] = useState(0);
+  const [musicPlaying, setMusicPlaying] = useState(false);
+
+  // Hidden on-demand video player state (stays invisible until user asks in chat)
+  const [videoTracks, setVideoTracks] = useState<VideoTrack[]>([]);
+  const [videoIndex, setVideoIndex] = useState(0);
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const [videoYoutubeUrl, setVideoYoutubeUrl] = useState("");
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const alarmsRef = useRef<AlarmItem[]>(alarms);
@@ -560,6 +579,369 @@ export default function App() {
       const searchToUse = overrideSearch ?? useSearch;
       const modelToUse = activeModel;
 
+      const appendLocalExchange = (userText: string, replyText: string) => {
+        const ts = Date.now();
+        const uMsg: ChatMessage = { id: `msg-${ts}-u`, role: "user", text: userText, createdAt: ts };
+        const aMsg: ChatMessage = {
+          id: `msg-${ts + 1}-a`,
+          role: "assistant",
+          text: replyText,
+          createdAt: ts + 1,
+          model: modelToUse,
+        };
+        if (!activeThread) {
+          const threadId = `chat-${ts}`;
+          const newThread: ChatThread = {
+            id: threadId,
+            title: buildLocalChatTitle(userText),
+            personaId: personaToUse.id,
+            model: modelToUse,
+            pinned: false,
+            createdAt: ts,
+            updatedAt: ts,
+            messages: [uMsg, aMsg],
+          };
+          setThreads((prev) => [newThread, ...prev]);
+          setActiveThreadId(threadId);
+          setDraftPersonaId(personaToUse.id);
+        } else {
+          setThreads((prev) =>
+            prev.map((t) =>
+              t.id === activeThread.id
+                ? { ...t, updatedAt: ts, messages: [...t.messages, uMsg, aMsg] }
+                : t
+            )
+          );
+        }
+      };
+
+      // Hidden video & song search/playback interceptors (stay completely invisible until requested in chat)
+      if (attachments.length === 0 && text.trim()) {
+        const videoIntent = detectVideoIntent(text);
+        if (videoIntent?.type === "control_video" && videoTracks.length > 0) {
+          if (videoIntent.action === "pause") {
+            setVideoPlaying(false);
+            appendLocalExchange(text, "Paused video playback.");
+            return;
+          }
+          if (videoIntent.action === "resume") {
+            setVideoPlaying(true);
+            appendLocalExchange(
+              text,
+              `Resumed **${videoTracks[videoIndex]?.title || "video"}**.`
+            );
+            return;
+          }
+          if (videoIntent.action === "stop") {
+            setVideoPlaying(false);
+            setVideoTracks([]);
+            setVideoIndex(0);
+            setVideoYoutubeUrl("");
+            appendLocalExchange(text, "Stopped video and closed the player.");
+            return;
+          }
+          if (videoIntent.action === "next") {
+            const nextIdx = (videoIndex + 1) % videoTracks.length;
+            setVideoIndex(nextIdx);
+            setVideoPlaying(true);
+            appendLocalExchange(
+              text,
+              `Now playing video **${videoTracks[nextIdx].title}** by ${videoTracks[nextIdx].artist}.`
+            );
+            return;
+          }
+          if (videoIntent.action === "prev") {
+            const prevIdx = (videoIndex - 1 + videoTracks.length) % videoTracks.length;
+            setVideoIndex(prevIdx);
+            setVideoPlaying(true);
+            appendLocalExchange(
+              text,
+              `Now playing video **${videoTracks[prevIdx].title}** by ${videoTracks[prevIdx].artist}.`
+            );
+            return;
+          }
+        }
+
+        if (videoIntent?.type === "play_video") {
+          const ts = Date.now();
+          const uMsg: ChatMessage = { id: `msg-${ts}-u`, role: "user", text, createdAt: ts };
+          const aMsgId = `msg-${ts + 1}-a`;
+          const aMsg: ChatMessage = {
+            id: aMsgId,
+            role: "assistant",
+            text: `Finding video for **${videoIntent.query}**...`,
+            createdAt: ts + 1,
+            model: modelToUse,
+          };
+          const targetThreadId = activeThread?.id ?? `chat-${ts}`;
+          if (!activeThread) {
+            setThreads((prev) => [
+              {
+                id: targetThreadId,
+                title: buildLocalChatTitle(text),
+                personaId: personaToUse.id,
+                model: modelToUse,
+                pinned: false,
+                createdAt: ts,
+                updatedAt: ts,
+                messages: [uMsg, aMsg],
+              },
+              ...prev,
+            ]);
+            setActiveThreadId(targetThreadId);
+            setDraftPersonaId(personaToUse.id);
+          } else {
+            setThreads((prev) =>
+              prev.map((t) =>
+                t.id === targetThreadId
+                  ? { ...t, updatedAt: ts, messages: [...t.messages, uMsg, aMsg] }
+                  : t
+              )
+            );
+          }
+
+          // Avoid overlapping audio with the hidden music player
+          setMusicPlaying(false);
+          setMusicTracks([]);
+          setMusicIndex(0);
+
+          void (async () => {
+            try {
+              const res = await fetch(
+                `/api/video-search?q=${encodeURIComponent(videoIntent.query)}`
+              );
+              const payload = (await res.json()) as {
+                videos?: VideoTrack[];
+                youtubeSearchUrl?: string;
+              };
+              const found = Array.isArray(payload.videos) ? payload.videos : [];
+              const ytUrl = payload.youtubeSearchUrl || "";
+              if (found.length === 0) {
+                setThreads((prev) =>
+                  prev.map((t) =>
+                    t.id === targetThreadId
+                      ? {
+                          ...t,
+                          messages: t.messages.map((m) =>
+                            m.id === aMsgId
+                              ? {
+                                  ...m,
+                                  text: `Couldn't find an inline video preview for **${videoIntent.query}**.${
+                                    ytUrl
+                                      ? ` You can [watch full results on YouTube](${ytUrl}) inside the app window.`
+                                      : " Try adding the artist name."
+                                  }`,
+                                }
+                              : m
+                          ),
+                        }
+                      : t
+                  )
+                );
+                return;
+              }
+              setVideoTracks(found);
+              setVideoIndex(0);
+              setVideoYoutubeUrl(ytUrl);
+              setVideoPlaying(true);
+              const top = found[0];
+              setThreads((prev) =>
+                prev.map((t) =>
+                  t.id === targetThreadId
+                    ? {
+                        ...t,
+                        messages: t.messages.map((m) =>
+                          m.id === aMsgId
+                            ? {
+                                ...m,
+                                text: `Playing video **${top.title}** — *${top.artist}*${
+                                  top.album ? ` (${top.album})` : ""
+                                }.\n\nPlaying the preview below. Use **pause video**, **next video**, or **stop video**, expand it or tap **FS** for fullscreen, or tap **Full** to open the full video in the built-in window.`,
+                              }
+                            : m
+                        ),
+                      }
+                    : t
+                )
+              );
+            } catch {
+              setThreads((prev) =>
+                prev.map((t) =>
+                  t.id === targetThreadId
+                    ? {
+                        ...t,
+                        messages: t.messages.map((m) =>
+                          m.id === aMsgId
+                            ? { ...m, error: "Could not load video preview right now." }
+                            : m
+                        ),
+                      }
+                    : t
+                )
+              );
+            }
+          })();
+          return;
+        }
+
+        const musicIntent = detectMusicIntent(text);
+        if (musicIntent?.type === "control" && musicTracks.length > 0) {
+          if (musicIntent.action === "pause") {
+            setMusicPlaying(false);
+            appendLocalExchange(text, "Paused playback.");
+            return;
+          }
+          if (musicIntent.action === "resume") {
+            setMusicPlaying(true);
+            appendLocalExchange(
+              text,
+              `Resumed **${musicTracks[musicIndex]?.title || "song"}**.`
+            );
+            return;
+          }
+          if (musicIntent.action === "stop") {
+            setMusicPlaying(false);
+            setMusicTracks([]);
+            setMusicIndex(0);
+            appendLocalExchange(text, "Stopped music and closed the player.");
+            return;
+          }
+          if (musicIntent.action === "next") {
+            const nextIdx = (musicIndex + 1) % musicTracks.length;
+            setMusicIndex(nextIdx);
+            setMusicPlaying(true);
+            appendLocalExchange(
+              text,
+              `Now playing **${musicTracks[nextIdx].title}** by ${musicTracks[nextIdx].artist}.`
+            );
+            return;
+          }
+          if (musicIntent.action === "prev") {
+            const prevIdx = (musicIndex - 1 + musicTracks.length) % musicTracks.length;
+            setMusicIndex(prevIdx);
+            setMusicPlaying(true);
+            appendLocalExchange(
+              text,
+              `Now playing **${musicTracks[prevIdx].title}** by ${musicTracks[prevIdx].artist}.`
+            );
+            return;
+          }
+        }
+
+        if (musicIntent?.type === "play") {
+          const ts = Date.now();
+          const uMsg: ChatMessage = { id: `msg-${ts}-u`, role: "user", text, createdAt: ts };
+          const aMsgId = `msg-${ts + 1}-a`;
+          const aMsg: ChatMessage = {
+            id: aMsgId,
+            role: "assistant",
+            text: `Finding **${musicIntent.query}**...`,
+            createdAt: ts + 1,
+            model: modelToUse,
+          };
+          const targetThreadId = activeThread?.id ?? `chat-${ts}`;
+          if (!activeThread) {
+            setThreads((prev) => [
+              {
+                id: targetThreadId,
+                title: buildLocalChatTitle(text),
+                personaId: personaToUse.id,
+                model: modelToUse,
+                pinned: false,
+                createdAt: ts,
+                updatedAt: ts,
+                messages: [uMsg, aMsg],
+              },
+              ...prev,
+            ]);
+            setActiveThreadId(targetThreadId);
+            setDraftPersonaId(personaToUse.id);
+          } else {
+            setThreads((prev) =>
+              prev.map((t) =>
+                t.id === targetThreadId
+                  ? { ...t, updatedAt: ts, messages: [...t.messages, uMsg, aMsg] }
+                  : t
+              )
+            );
+          }
+
+          void (async () => {
+            try {
+              const res = await fetch(
+                `/api/music-search?q=${encodeURIComponent(musicIntent.query)}`
+              );
+              const payload = (await res.json()) as { tracks?: MusicTrack[] };
+              const found = Array.isArray(payload.tracks) ? payload.tracks : [];
+              if (found.length === 0) {
+                setThreads((prev) =>
+                  prev.map((t) =>
+                    t.id === targetThreadId
+                      ? {
+                          ...t,
+                          messages: t.messages.map((m) =>
+                            m.id === aMsgId
+                              ? {
+                                  ...m,
+                                  text: `Couldn't find a playable preview for **${musicIntent.query}**. Try adding the artist name.`,
+                                }
+                              : m
+                          ),
+                        }
+                      : t
+                  )
+                );
+                return;
+              }
+              // Avoid overlapping audio with the hidden video player
+              setVideoPlaying(false);
+              setVideoTracks([]);
+              setVideoIndex(0);
+              setVideoYoutubeUrl("");
+              setMusicTracks(found);
+              setMusicIndex(0);
+              setMusicPlaying(true);
+              const top = found[0];
+              setThreads((prev) =>
+                prev.map((t) =>
+                  t.id === targetThreadId
+                    ? {
+                        ...t,
+                        messages: t.messages.map((m) =>
+                          m.id === aMsgId
+                            ? {
+                                ...m,
+                                text: `Playing **${top.title}** — *${top.artist}*${
+                                  top.album ? ` (${top.album})` : ""
+                                }.\n\nPlaying the official 30-second preview below. You can also ask me to **pause**, **skip**, or **stop music**, or pick another match from the mini player.`,
+                              }
+                            : m
+                        ),
+                      }
+                    : t
+                )
+              );
+            } catch {
+              setThreads((prev) =>
+                prev.map((t) =>
+                  t.id === targetThreadId
+                    ? {
+                        ...t,
+                        messages: t.messages.map((m) =>
+                          m.id === aMsgId
+                            ? { ...m, error: "Could not load song preview right now." }
+                            : m
+                        ),
+                      }
+                    : t
+                )
+              );
+            }
+          })();
+          return;
+        }
+      }
+
       const now = Date.now();
       const userMessage: ChatMessage = {
         id: `msg-${now}-u`,
@@ -636,6 +1018,10 @@ export default function App() {
       activeModel,
       activeThread,
       streamAssistantReply,
+      musicTracks,
+      musicIndex,
+      videoTracks,
+      videoIndex,
     ]
   );
 
@@ -825,6 +1211,56 @@ export default function App() {
           setBookingOpen(true);
         }}
         activeAlarmCount={activeAlarmCount}
+        musicPlayerSlot={
+          <>
+            <HiddenMusicPlayer
+              tracks={musicTracks}
+              activeIndex={musicIndex}
+              isPlaying={musicPlaying}
+              onSelectIndex={setMusicIndex}
+              onTogglePlay={setMusicPlaying}
+              onNext={() => {
+                setMusicIndex((idx) => (idx + 1) % Math.max(1, musicTracks.length));
+                setMusicPlaying(true);
+              }}
+              onPrev={() => {
+                setMusicIndex(
+                  (idx) => (idx - 1 + Math.max(1, musicTracks.length)) % Math.max(1, musicTracks.length)
+                );
+                setMusicPlaying(true);
+              }}
+              onClose={() => {
+                setMusicPlaying(false);
+                setMusicTracks([]);
+                setMusicIndex(0);
+              }}
+            />
+            <HiddenVideoPlayer
+              videos={videoTracks}
+              activeIndex={videoIndex}
+              isPlaying={videoPlaying}
+              youtubeSearchUrl={videoYoutubeUrl}
+              onSelectIndex={setVideoIndex}
+              onTogglePlay={setVideoPlaying}
+              onNext={() => {
+                setVideoIndex((idx) => (idx + 1) % Math.max(1, videoTracks.length));
+                setVideoPlaying(true);
+              }}
+              onPrev={() => {
+                setVideoIndex(
+                  (idx) => (idx - 1 + Math.max(1, videoTracks.length)) % Math.max(1, videoTracks.length)
+                );
+                setVideoPlaying(true);
+              }}
+              onClose={() => {
+                setVideoPlaying(false);
+                setVideoTracks([]);
+                setVideoIndex(0);
+                setVideoYoutubeUrl("");
+              }}
+            />
+          </>
+        }
       />
 
       <OfflineIndicator />

@@ -81,6 +81,7 @@ interface ChatViewportProps {
   onOpenEventsAlarms?: (tab?: "alarms" | "events") => void;
   onOpenBooking?: (prefill?: BookingPrefill) => void;
   activeAlarmCount?: number;
+  musicPlayerSlot?: React.ReactNode;
 }
 
 const PARSED_DOC_EXTENSIONS = new Set([
@@ -246,6 +247,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   onOpenEventsAlarms,
   onOpenBooking,
   activeAlarmCount = 0,
+  musicPlayerSlot,
 }) => {
   const { openLink } = useInAppBrowser();
   const [draft, setDraft] = useState("");
@@ -746,7 +748,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               if (isUser) {
                 return (
                   <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-[85%] sm:max-w-[75%] space-y-2 rounded-2xl rounded-tr-md bg-bubble px-4 py-3 text-[15px] leading-relaxed text-bubble-ink shadow-sm">
+                    <div className="max-w-[85%] sm:max-w-[75%] space-y-2 rounded-2xl rounded-tr-md bg-bubble px-4 py-3 text-[16.5px] leading-[1.62] text-bubble-ink shadow-sm">
                       {msg.attachments && msg.attachments.length > 0 && (
                         <div className="flex flex-wrap gap-2 pb-1">
                           {msg.attachments.map((att) =>
@@ -1098,6 +1100,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         )}
       </main>
 
+      {musicPlayerSlot}
+
       {/* Bottom Composer */}
       <footer className="composer-scrim shrink-0 px-3 sm:px-6 pt-2 pb-safe">
         <form
@@ -1216,7 +1220,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 : "Offline — reconnect to send new prompts"
             }
             aria-label="Message input"
-            className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[15px] text-ink-strong placeholder:text-ink-muted focus:outline-none max-h-[180px]"
+            className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-[16.5px] leading-relaxed text-ink-strong placeholder:text-ink-muted focus:outline-none max-h-[180px]"
           />
 
           <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
