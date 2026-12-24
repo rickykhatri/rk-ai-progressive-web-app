@@ -18,6 +18,8 @@ export interface VideoTrack {
   previewUrl: string;
   viewUrl: string;
   durationMs: number;
+  youtubeId?: string;
+  durationText?: string;
 }
 
 export type MusicIntent =
@@ -49,6 +51,25 @@ function cleanQuery(raw: string): string {
     .trim();
 }
 
+function normalizeMediaTypos(raw: string): string {
+  return raw
+    .replace(/\bmoview\b|\bmoive\b|\bmvoe\b/gi, "movie")
+    .replace(/\bvidoe\b|\bvedio\b|\bvideio\b/gi, "video")
+    .replace(/\btrailor\b|\btrialer\b|\btraler\b/gi, "trailer")
+    .replace(/\bteasor\b|\btieser\b/gi, "teaser")
+    .replace(/\bsongw\b|\bsongd\b/gi, "song");
+}
+
+function cleanVideoQuery(raw: string): string {
+  return normalizeMediaTypos(raw)
+    .replace(/^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+|plz\s+)?(?:play|watch|show|open|put\s+on|stream|load|search|find)\s+(?:me\s+)?/i, "")
+    .replace(/^(?:the\s+|a\s+|an\s+)?(?:on\s+youtube|youtube|video|clip)\s+/i, "")
+    .replace(/^(?:of|for|from)\s+/i, "")
+    .replace(/\s+(?:please|plz|for\s+me|right\s+now|now|here|in\s+chat|on\s+youtube|youtube|play|watch|chalao|dikhao|bajao)$/i, "")
+    .replace(/^[:"'`\s]+|[:"'`\s.!?]+$/g, "")
+    .trim();
+}
+
 /**
  * Detects hidden on-demand video search/play and playback control commands from chat text.
  */
@@ -56,7 +77,7 @@ export function detectVideoIntent(
   input: string,
   hasActiveVideo = false
 ): VideoIntent | null {
-  const raw = input.trim();
+  const raw = normalizeMediaTypos(input.trim());
   if (!raw || raw.length > 140) return null;
   const lower = raw.toLowerCase();
 
@@ -96,17 +117,40 @@ export function detectVideoIntent(
     }
   }
 
+  // Avoid hijacking creation/editing requests ("create a video", "how to edit video", "make video")
+  if (
+    /^(?:create|make|generate|edit|convert|download|compress|how\s+to|what\s+is|why\s+is|best|explain)\b/i.test(
+      raw
+    ) ||
+    /\b(?:editor|editing|maker|generator|format|codec|resolution|converter|camera|call|conference|chat|pdf|settings?)\b/i.test(
+      raw
+    )
+  ) {
+    return null;
+  }
+
+  // Preserve full movie trailer / teaser / highlights / official video queries for accurate YouTube matching
+  const trailerOrShowMatch = raw.match(
+    /^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+|plz\s+)?(?:play|watch|show|open|put\s+on|stream|load|search|find)\s+(?:me\s+)?(.+\b(?:trailer|teaser|highlights|official\s+video|music\s+video|video\s+song|video|mv|clip)\b.*)$/i
+  );
+  if (trailerOrShowMatch) {
+    const query = cleanVideoQuery(trailerOrShowMatch[1]);
+    if (query.length >= 2) {
+      return { type: "play_video", query };
+    }
+  }
+
   // Explicit video search / play / watch patterns
   const patterns: RegExp[] = [
     // "play video Kesariya", "watch music video Believer", "show me the video of Shape of You"
-    /^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+|plz\s+)?(?:play|watch|show|open|put\s+on|stream|load|search|find)\s+(?:me\s+)?(?:the\s+|a\s+|an\s+)?(?:official\s+)?(?:music\s+video|video\s+song|video|mv|trailer|clip)\s+(?:of\s+|for\s+|from\s+)?(.+)$/i,
+    /^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+|plz\s+)?(?:play|watch|show|open|put\s+on|stream|load|search|find)\s+(?:me\s+)?(?:the\s+|a\s+|an\s+)?(?:official\s+)?(?:music\s+video|video\s+song|video|mv|trailer|teaser|clip)\s+(?:of\s+|for\s+|from\s+)?(.+)$/i,
     // "play youtube Kesariya", "watch on youtube Believer"
     /^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+|plz\s+)?(?:play|watch|open|search|find)\s+(?:on\s+)?youtube\s+(.+)$/i,
     // "youtube Kesariya", "kesariya youtube"
     /^youtube\s+(.+)$/i,
     /^(.+?)\s+(?:on\s+youtube)$/i,
-    // "Kesariya video play", "Believer official video", "Pushpa 2 trailer", "Tum Hi Ho video chalao"
-    /^(.+?)\s+(?:official\s+video|music\s+video|video\s+song|video|mv|trailer)(?:\s+(?:play|watch|chalao|dikhao|bajao))?$/i,
+    // "Pushpa 2 trailer", "Kesariya video play", "Believer official video"
+    /^(.+?\s+(?:official\s+video|music\s+video|video\s+song|video|mv|trailer|teaser))(?:\s+(?:play|watch|chalao|dikhao|bajao))?$/i,
     // "watch Kesariya", "watch Believer"
     /^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+|plz\s+)?watch\s+(?:the\s+)?(.+)$/i,
   ];
@@ -116,23 +160,13 @@ export function detectVideoIntent(
     if (!m) continue;
     const candidateRaw = (m[1] || "").trim();
 
-    // Avoid hijacking creation/editing requests ("create a video", "how to edit video", "make video")
-    if (
-      /^(?:create|make|generate|edit|convert|download|compress|how\s+to|what\s+is|why\s+is|best|explain)\b/i.test(
-        candidateRaw
-      ) ||
-      /\b(?:editor|editing|maker|generator|format|codec|resolution|converter|camera|call|conference|chat|pdf|settings?)\b/i.test(
-        raw
-      )
-    ) {
-      continue;
-    }
-
     if (i === 5 && NON_VIDEO_WATCH_TARGETS.test(candidateRaw)) {
       continue;
     }
 
-    const cleaned = cleanQuery(candidateRaw);
+    // Preserve "trailer"/"teaser" when captured in pattern 4; clean filler words on others
+    const cleaned =
+      i === 4 ? cleanVideoQuery(candidateRaw) : cleanQuery(candidateRaw);
     if (!cleaned || cleaned.length < 2) continue;
     if (/^(?:game|call|conference|chat|editing|editor|maker|create|generate|pdf|now|here|it)$/i.test(cleaned)) {
       continue;

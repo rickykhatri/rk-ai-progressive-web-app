@@ -349,6 +349,189 @@ async function startServer() {
 
       const rawText = await upstream.text();
       const html = rawText.slice(0, 2_000_000);
+      const isBotBlocked =
+        upstream.status === 401 ||
+        upstream.status === 403 ||
+        upstream.status === 429 ||
+        upstream.status === 503 ||
+        /<title>\s*(?:access denied|just a moment|attention required|robot or human|403 forbidden)\s*<\/title>/i.test(
+          html.slice(0, 4000)
+        ) ||
+        /errors\.edgesuite\.net|cf-browser-verification|challenges\.cloudflare\.com/i.test(
+          html.slice(0, 8000)
+        );
+
+      if (isBotBlocked) {
+        const host = currentUrl.hostname.replace(/^www\./i, "");
+        const slugQuery = currentUrl.pathname
+          .split("/")
+          .filter(Boolean)
+          .join(" ")
+          .replace(/[-_]+/g, " ")
+          .replace(/\b(?:articleshow|cms|html|htm|php|aspx|\d{5,})\b/gi, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+
+        const searchTerms = slugQuery.length >= 4 ? `site:${host} ${slugQuery}` : `site:${host}`;
+        const items: Array<{ title: string; url: string; snippet: string }> = [];
+        const seen = new Set<string>();
+
+        const decodeXml = (s: string) =>
+          s
+            .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+            .replace(/<[^>]+>/g, " ")
+            .replace(/&amp;/g, "&")
+            .replace(/&quot;/g, '"')
+            .replace(/&#39;|&apos;/g, "'")
+            .replace(/&lt;/g, "<")
+            .replace(/&gt;/g, ">")
+            .replace(/\s+/g, " ")
+            .trim();
+
+        // Try direct site RSS (e.g., Economic Times RSS) & Google News/Bing RSS in parallel
+        const tasks: Array<Promise<void>> = [];
+
+        if (/economictimes\.indiatimes\.com$/i.test(host)) {
+          tasks.push(
+            fetch("https://economictimes.indiatimes.com/rssfeedstopstories.cms", {
+              signal: AbortSignal.timeout(4000),
+              headers: { "User-Agent": "Mozilla/5.0" },
+            })
+              .then(async (r) => {
+                if (!r.ok) return;
+                const xml = await r.text();
+                for (const m of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+                  const b = m[1];
+                  const t = decodeXml(b.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? "");
+                  const l = decodeXml(b.match(/<link>([\s\S]*?)<\/link>/)?.[1] ?? "");
+                  const d = decodeXml(b.match(/<description>([\s\S]*?)<\/description>/)?.[1] ?? "");
+                  if (!t || !l || !l.startsWith("http") || seen.has(l)) continue;
+                  seen.add(l);
+                  items.push({ title: t, url: l, snippet: d.slice(0, 180) });
+                  if (items.length >= 10) break;
+                }
+              })
+              .catch(() => {})
+          );
+        }
+
+        tasks.push(
+          fetch(
+            `https://news.google.com/rss/search?q=${encodeURIComponent(searchTerms)}&hl=en-IN&gl=IN&ceid=IN:en`,
+            { signal: AbortSignal.timeout(4000), headers: { "User-Agent": "Mozilla/5.0" } }
+          )
+            .then(async (r) => {
+              if (!r.ok) return;
+              const xml = await r.text();
+              for (const m of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+                const b = m[1];
+                const t = decodeXml(b.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? "");
+                const l = decodeXml(b.match(/<link>([\s\S]*?)<\/link>/)?.[1] ?? "");
+                const pub = decodeXml(b.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1] ?? "");
+                if (!t || !l || !l.startsWith("http") || seen.has(l)) continue;
+                seen.add(l);
+                items.push({ title: t, url: l, snippet: pub.replace(/\s*GMT$/, "") });
+                if (items.length >= 14) break;
+              }
+            })
+            .catch(() => {})
+        );
+
+        tasks.push(
+          fetch(
+            `https://www.bing.com/search?q=${encodeURIComponent(searchTerms)}&format=rss&count=8`,
+            { signal: AbortSignal.timeout(4000), headers: { "User-Agent": "Mozilla/5.0" } }
+          )
+            .then(async (r) => {
+              if (!r.ok) return;
+              const xml = await r.text();
+              for (const m of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+                const b = m[1];
+                const t = decodeXml(b.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? "");
+                const l = decodeXml(b.match(/<link>([\s\S]*?)<\/link>/)?.[1] ?? "");
+                const d = decodeXml(b.match(/<description>([\s\S]*?)<\/description>/)?.[1] ?? "");
+                if (!t || !l || !l.startsWith("http") || seen.has(l)) continue;
+                seen.add(l);
+                items.push({ title: t, url: l, snippet: d.slice(0, 180) });
+                if (items.length >= 18) break;
+              }
+            })
+            .catch(() => {})
+        );
+
+        await Promise.allSettled(tasks);
+
+        const cardsHtml = items
+          .slice(0, 10)
+          .map(
+            (it) =>
+              `<a class="card" href="${escapeAttr(it.url)}" target="_blank" rel="noopener noreferrer">
+                <div class="card-title">${escapeAttr(it.title)}</div>
+                ${it.snippet ? `<div class="card-sub">${escapeAttr(it.snippet)}</div>` : ""}
+              </a>`
+          )
+          .join("");
+
+        const safeHost = escapeAttr(host);
+        const safeUrl = escapeAttr(finalUrl);
+        res
+          .status(200)
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>${safeHost} — Live Digest</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #0f172a; color: #e2e8f0; line-height: 1.5; padding: 20px; }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  .banner { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 16px 18px; margin-bottom: 18px; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 600; color: #fbbf24; background: rgba(251,191,36,.12); border: 1px solid rgba(251,191,36,.3); padding: 2px 8px; border-radius: 999px; margin-bottom: 8px; }
+  h1 { font-size: 18px; margin: 0 0 6px; color: #f8fafc; }
+  p { margin: 0 0 12px; font-size: 13px; color: #94a3b8; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 10px; font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer; border: 1px solid #475569; background: #0f172a; color: #f8fafc; }
+  .btn-primary { background: #6366f1; border-color: #6366f1; color: #fff; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: #94a3b8; margin: 18px 0 10px; }
+  .card { display: block; text-decoration: none; color: inherit; background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; transition: border-color .15s; }
+  .card:hover { border-color: #6366f1; }
+  .card-title { font-size: 14px; font-weight: 600; color: #f8fafc; margin-bottom: 4px; }
+  .card-sub { font-size: 12px; color: #94a3b8; }
+</style>
+<script>
+  try { window.parent.postMessage({ type: "RK_AI_TITLE", title: ${JSON.stringify(host + " — Live Digest")} }, "*"); } catch (e) {}
+  document.addEventListener("click", function(ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest("[data-rk-ask]") : null;
+    if (btn) {
+      ev.preventDefault();
+      window.parent.postMessage({ type: "RK_AI_SUMMARIZE" }, "*");
+    }
+  });
+</script>
+</head>
+<body>
+<div class="wrap">
+  <div class="banner">
+    <div class="badge">Site blocks embedded frames (${upstream.status})</div>
+    <h1>${safeHost} restricts in-app embedding</h1>
+    <p>This website uses anti-bot &amp; frame-blocking protection that refuses embedded browsers. Browse the live stories below, summarize it in chat, or open the full page directly in your device browser.</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="${safeUrl}" target="_blank" rel="noopener noreferrer">Open ${safeHost} in Browser ↗</a>
+      <button type="button" class="btn" data-rk-ask="1">Search &amp; Summarize in Chat</button>
+    </div>
+  </div>
+  ${
+    cardsHtml
+      ? `<h2>Latest live stories &amp; results from ${safeHost}</h2>${cardsHtml}`
+      : `<p>Tap <strong>Open ${safeHost} in Browser</strong> above to view this site directly, or tap <strong>Search &amp; Summarize in Chat</strong> to get the key details inside Rk Ai.</p>`
+  }
+</div>
+</body>
+</html>`);
+        return;
+      }
 
       // Remove frame-blocking meta tags only for isolated sandbox preview
       const cleanedHtml = html
@@ -402,7 +585,7 @@ async function startServer() {
         : `<head>${bridgeScript}</head>\n${cleanedHtml}`;
 
       res
-        .status(upstream.status >= 400 ? 200 : upstream.status)
+        .status(200)
         .setHeader("Content-Type", "text/html; charset=utf-8")
         .send(injected);
     } catch (err) {
@@ -504,6 +687,167 @@ async function startServer() {
       return;
     }
 
+    const isTrailerOrGeneralVideo =
+      /\b(trailer|teaser|movie|film|scene|highlights|match|tutorial|review|news|podcast|interview|comedy|shorts|vlog|recipe|unboxing|explained|gameplay)\b/i.test(
+        rawQ
+      );
+
+    const stopWords = new Set([
+      "the",
+      "a",
+      "an",
+      "of",
+      "for",
+      "in",
+      "on",
+      "to",
+      "and",
+      "video",
+      "movie",
+      "official",
+      "full",
+      "hd",
+      "4k",
+      "play",
+      "show",
+      "watch",
+    ]);
+    const queryTokens = rawQ
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]+/g, " ")
+      .split(/\s+/)
+      .filter((t) => t.length >= 2 && !stopWords.has(t));
+
+    const scoreRelevance = (title: string, channel: string): number => {
+      const hay = `${title} ${channel}`.toLowerCase();
+      let score = 0;
+      for (const tok of queryTokens) {
+        if (hay.includes(tok)) score += 3;
+      }
+      if (/\btrailer\b/i.test(rawQ) && /\btrailer\b/i.test(title)) score += 6;
+      if (/\bteaser\b/i.test(rawQ) && /\bteaser\b/i.test(title)) score += 6;
+      if (/\bofficial\b/i.test(title)) score += 2;
+      if (/\bfull movie\b/i.test(title) && /\btrailer\b/i.test(rawQ)) score -= 5;
+      return score;
+    };
+
+    const parseDurationToMs = (txt: string): number => {
+      const parts = txt.split(":").map((n) => Number(n));
+      if (parts.some((n) => Number.isNaN(n))) return 0;
+      if (parts.length === 2) return (parts[0] * 60 + parts[1]) * 1000;
+      if (parts.length === 3) return (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000;
+      return 0;
+    };
+
+    const fetchYoutubeVideos = async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7500);
+      try {
+        const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(
+          rawQ
+        )}&hl=en&gl=IN`;
+        const upstream = await fetch(url, {
+          signal: controller.signal,
+          headers: {
+            "User-Agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            "Accept-Language": "en-US,en;q=0.9",
+          },
+        });
+        if (!upstream.ok) return [];
+        const html = await upstream.text();
+        const match = html.match(/var ytInitialData = (\{[\s\S]*?\});<\/script>/);
+        if (!match) return [];
+
+        const data = JSON.parse(match[1]) as {
+          contents?: {
+            twoColumnSearchResultsRenderer?: {
+              primaryContents?: {
+                sectionListRenderer?: {
+                  contents?: Array<{
+                    itemSectionRenderer?: {
+                      contents?: Array<{
+                        videoRenderer?: {
+                          videoId?: string;
+                          title?: { runs?: Array<{ text?: string }> };
+                          ownerText?: { runs?: Array<{ text?: string }> };
+                          lengthText?: { simpleText?: string };
+                        };
+                      }>;
+                    };
+                  }>;
+                };
+              };
+            };
+          };
+        };
+
+        const sections =
+          data.contents?.twoColumnSearchResultsRenderer?.primaryContents
+            ?.sectionListRenderer?.contents ?? [];
+
+        const candidates: Array<{
+          item: {
+            id: string;
+            youtubeId: string;
+            title: string;
+            artist: string;
+            album: string;
+            artworkUrl: string;
+            previewUrl: string;
+            viewUrl: string;
+            durationMs: number;
+            durationText: string;
+          };
+          score: number;
+        }> = [];
+        const seenIds = new Set<string>();
+
+        for (const sec of sections) {
+          const rows = sec.itemSectionRenderer?.contents ?? [];
+          for (const row of rows) {
+            const v = row.videoRenderer;
+            const vid = v?.videoId;
+            const title = v?.title?.runs?.map((r) => r.text ?? "").join("").trim() ?? "";
+            if (!vid || !/^[a-zA-Z0-9_-]{8,15}$/.test(vid) || !title || seenIds.has(vid)) {
+              continue;
+            }
+            seenIds.add(vid);
+            const channel = v?.ownerText?.runs?.[0]?.text?.trim() || "YouTube";
+            const durationText = v?.lengthText?.simpleText?.trim() || "";
+            const score = scoreRelevance(title, channel);
+
+            candidates.push({
+              score,
+              item: {
+                id: `yt-${vid}`,
+                youtubeId: vid,
+                title,
+                artist: channel,
+                album: durationText ? `YouTube · ${durationText}` : "YouTube",
+                artworkUrl: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+                previewUrl: "",
+                viewUrl: `https://www.youtube.com/watch?v=${vid}`,
+                durationMs: durationText ? parseDurationToMs(durationText) : 0,
+                durationText,
+              },
+            });
+          }
+        }
+
+        // Preserve YouTube's natural ranking while boosting strong keyword/trailer matches
+        candidates.sort((a, b) => b.score - a.score);
+        return candidates
+          .filter((c) => queryTokens.length === 0 || c.score > 0 || candidates.every((x) => x.score <= 0))
+          .slice(0, 6)
+          .map((c) => c.item);
+      } catch {
+        return [];
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
     const fetchItunesVideos = async (country: string) => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 7000);
@@ -529,12 +873,21 @@ async function startServer() {
           }>;
         };
         return (data.results ?? [])
-          .filter(
-            (r) =>
-              typeof r.previewUrl === "string" &&
-              r.previewUrl.startsWith("https://") &&
-              typeof r.trackName === "string"
-          )
+          .filter((r) => {
+            if (
+              typeof r.previewUrl !== "string" ||
+              !r.previewUrl.startsWith("https://") ||
+              typeof r.trackName !== "string"
+            ) {
+              return false;
+            }
+            // Enforce strict relevance so unrelated videos never hijack the query
+            if (queryTokens.length > 0) {
+              const hay = `${r.trackName} ${r.artistName || ""} ${r.collectionName || ""}`.toLowerCase();
+              return queryTokens.some((tok) => hay.includes(tok));
+            }
+            return true;
+          })
           .slice(0, 6)
           .map((r) => ({
             id: String(r.trackId ?? `${r.trackName}-${r.artistName}`),
@@ -558,9 +911,13 @@ async function startServer() {
     };
 
     try {
-      let videos = await fetchItunesVideos("US");
-      if (videos.length === 0) {
-        videos = await fetchItunesVideos("IN");
+      let videos: Array<Record<string, unknown>> = await fetchYoutubeVideos();
+      // Only fall back to iTunes music videos for actual music-video queries (never trailers/movies/tutorials)
+      if (videos.length === 0 && !isTrailerOrGeneralVideo) {
+        videos = await fetchItunesVideos("US");
+        if (videos.length === 0) {
+          videos = await fetchItunesVideos("IN");
+        }
       }
       res.json({
         query: rawQ,

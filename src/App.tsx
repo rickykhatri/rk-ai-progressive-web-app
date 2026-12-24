@@ -1079,6 +1079,286 @@ export default function App() {
     );
   }, [activeThread, isGenerating, isOnline, streamAssistantReply, activePersona, useSearch]);
 
+  const handleEditMessage = useCallback(
+    (messageId: string, newText: string) => {
+      if (!activeThread || !isOnline) return;
+      const targetIdx = activeThread.messages.findIndex(
+        (m) => m.id === messageId && m.role === "user"
+      );
+      if (targetIdx === -1) return;
+
+      abortControllerRef.current?.abort();
+      setIsGenerating(false);
+
+      const originalMsg = activeThread.messages[targetIdx];
+      const trimmed = newText.trim();
+      const hasAttachments = Boolean(
+        originalMsg.attachments && originalMsg.attachments.length > 0
+      );
+      if (!trimmed && !hasAttachments) return;
+
+      const updatedUserMsg: ChatMessage = {
+        ...originalMsg,
+        text: trimmed,
+        createdAt: Date.now(),
+      };
+      const priorMessages = activeThread.messages.slice(0, targetIdx);
+      const nextHistory = [...priorMessages, updatedUserMsg];
+      const threadId = activeThread.id;
+      const modelToUse = activeThread.model;
+      const assistantMsgId = `msg-${Date.now() + 1}-a`;
+      const updatedTitle =
+        targetIdx === 0
+          ? buildLocalChatTitle(trimmed, originalMsg.attachments?.[0]?.name)
+          : activeThread.title;
+
+      // Stop any active inline player that belonged to a truncated turn
+      if (
+        activeMediaId &&
+        activeThread.messages.slice(targetIdx).some((m) => m.id === activeMediaId)
+      ) {
+        setActiveMediaPlaying(false);
+        setActiveMediaId(null);
+        setActiveMediaIndex(0);
+      }
+
+      if (!hasAttachments && trimmed) {
+        const videoIntent = detectVideoIntent(trimmed, false);
+        if (videoIntent?.type === "play_video") {
+          const placeholder: ChatMessage = {
+            id: assistantMsgId,
+            role: "assistant",
+            text: `Finding video for **${videoIntent.query}**...`,
+            createdAt: Date.now() + 1,
+            model: modelToUse,
+          };
+          setThreads((prev) =>
+            prev.map((t) =>
+              t.id === threadId
+                ? { ...t, title: updatedTitle, updatedAt: Date.now(), messages: [...nextHistory, placeholder] }
+                : t
+            )
+          );
+          setActiveMediaPlaying(false);
+
+          void (async () => {
+            try {
+              const res = await fetch(
+                `/api/video-search?q=${encodeURIComponent(videoIntent.query)}`
+              );
+              const payload = (await res.json()) as {
+                videos?: VideoTrack[];
+                youtubeSearchUrl?: string;
+              };
+              const found = Array.isArray(payload.videos) ? payload.videos : [];
+              const ytUrl =
+                payload.youtubeSearchUrl ||
+                `https://www.youtube.com/results?search_query=${encodeURIComponent(videoIntent.query)}`;
+              if (found.length === 0) {
+                setThreads((prev) =>
+                  prev.map((t) =>
+                    t.id === threadId
+                      ? {
+                          ...t,
+                          messages: t.messages.map((m) =>
+                            m.id === assistantMsgId
+                              ? {
+                                  ...m,
+                                  text: `Couldn't find an inline video preview for **${videoIntent.query}**. You can [open full results on YouTube](${ytUrl}) inside the app window.`,
+                                }
+                              : m
+                          ),
+                        }
+                      : t
+                  )
+                );
+                return;
+              }
+              const top = found[0];
+              setThreads((prev) =>
+                prev.map((t) =>
+                  t.id === threadId
+                    ? {
+                        ...t,
+                        messages: t.messages.map((m) =>
+                          m.id === assistantMsgId
+                            ? {
+                                ...m,
+                                text: `Playing **${top.title}** — *${top.artist}*${
+                                  top.album ? ` (${top.album})` : ""
+                                } right here in chat.`,
+                                media: {
+                                  kind: "video",
+                                  query: videoIntent.query,
+                                  items: found,
+                                  youtubeSearchUrl: ytUrl,
+                                },
+                              }
+                            : m
+                        ),
+                      }
+                    : t
+                )
+              );
+              setActiveMediaId(assistantMsgId);
+              setActiveMediaIndex(0);
+              setActiveMediaPlaying(true);
+            } catch {
+              setThreads((prev) =>
+                prev.map((t) =>
+                  t.id === threadId
+                    ? {
+                        ...t,
+                        messages: t.messages.map((m) =>
+                          m.id === assistantMsgId
+                            ? { ...m, error: "Could not load video preview right now." }
+                            : m
+                        ),
+                      }
+                    : t
+                )
+              );
+            }
+          })();
+          return;
+        }
+
+        const musicIntent = detectMusicIntent(trimmed, false);
+        if (musicIntent?.type === "play") {
+          const placeholder: ChatMessage = {
+            id: assistantMsgId,
+            role: "assistant",
+            text: `Finding **${musicIntent.query}**...`,
+            createdAt: Date.now() + 1,
+            model: modelToUse,
+          };
+          setThreads((prev) =>
+            prev.map((t) =>
+              t.id === threadId
+                ? { ...t, title: updatedTitle, updatedAt: Date.now(), messages: [...nextHistory, placeholder] }
+                : t
+            )
+          );
+          setActiveMediaPlaying(false);
+
+          void (async () => {
+            try {
+              const res = await fetch(
+                `/api/music-search?q=${encodeURIComponent(musicIntent.query)}`
+              );
+              const payload = (await res.json()) as {
+                tracks?: MusicTrack[];
+                youtubeSearchUrl?: string;
+              };
+              const found = Array.isArray(payload.tracks) ? payload.tracks : [];
+              const ytUrl =
+                payload.youtubeSearchUrl ||
+                `https://www.youtube.com/results?search_query=${encodeURIComponent(
+                  `${musicIntent.query} song`
+                )}`;
+              if (found.length === 0) {
+                setThreads((prev) =>
+                  prev.map((t) =>
+                    t.id === threadId
+                      ? {
+                          ...t,
+                          messages: t.messages.map((m) =>
+                            m.id === assistantMsgId
+                              ? {
+                                  ...m,
+                                  text: `Couldn't find a playable preview for **${musicIntent.query}**. You can [search the full song on YouTube](${ytUrl}) inside the app window.`,
+                                }
+                              : m
+                          ),
+                        }
+                      : t
+                  )
+                );
+                return;
+              }
+              const top = found[0];
+              setThreads((prev) =>
+                prev.map((t) =>
+                  t.id === threadId
+                    ? {
+                        ...t,
+                        messages: t.messages.map((m) =>
+                          m.id === assistantMsgId
+                            ? {
+                                ...m,
+                                text: `Playing **${top.title}** — *${top.artist}*${
+                                  top.album ? ` (${top.album})` : ""
+                                } right here in chat.`,
+                                media: {
+                                  kind: "music",
+                                  query: musicIntent.query,
+                                  items: found,
+                                  youtubeSearchUrl: ytUrl,
+                                },
+                              }
+                            : m
+                        ),
+                      }
+                    : t
+                )
+              );
+              setActiveMediaId(assistantMsgId);
+              setActiveMediaIndex(0);
+              setActiveMediaPlaying(true);
+            } catch {
+              setThreads((prev) =>
+                prev.map((t) =>
+                  t.id === threadId
+                    ? {
+                        ...t,
+                        messages: t.messages.map((m) =>
+                          m.id === assistantMsgId
+                            ? { ...m, error: "Could not load song preview right now." }
+                            : m
+                        ),
+                      }
+                    : t
+                )
+              );
+            }
+          })();
+          return;
+        }
+      }
+
+      const newAssistant: ChatMessage = {
+        id: assistantMsgId,
+        role: "assistant",
+        text: "",
+        createdAt: Date.now() + 1,
+        model: modelToUse,
+      };
+
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.id === threadId
+            ? {
+                ...t,
+                title: updatedTitle,
+                updatedAt: Date.now(),
+                messages: [...nextHistory, newAssistant],
+              }
+            : t
+        )
+      );
+
+      void streamAssistantReply(
+        threadId,
+        assistantMsgId,
+        nextHistory,
+        modelToUse,
+        activePersona,
+        useSearch
+      );
+    },
+    [activeThread, isOnline, activeMediaId, activePersona, useSearch, streamAssistantReply]
+  );
+
   const handleStopGenerating = useCallback(() => {
     abortControllerRef.current?.abort();
     setIsGenerating(false);
@@ -1211,6 +1491,7 @@ export default function App() {
         onSendMessage={handleSendMessage}
         onStopGenerating={handleStopGenerating}
         onRegenerateLast={handleRegenerateLast}
+        onEditMessage={handleEditMessage}
         onExportCurrent={() => {
           if (activeThread) handleExportThread(activeThread.id);
         }}

@@ -37,6 +37,8 @@ export interface ChatMediaItem {
   previewUrl: string;
   viewUrl: string;
   durationMs: number;
+  youtubeId?: string;
+  durationText?: string;
 }
 
 export interface ChatMediaPayload {

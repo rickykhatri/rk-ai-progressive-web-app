@@ -144,6 +144,174 @@ export const InlineChatMediaCard: React.FC<InlineChatMediaCardProps> = ({
   const fullUrl = item.viewUrl || media.youtubeSearchUrl || "";
 
   if (isVideo) {
+    const isYoutube = Boolean(item.youtubeId);
+
+    if (isYoutube && item.youtubeId) {
+      const embedSrc = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(
+        item.youtubeId
+      )}?autoplay=1&rel=0&modestbranding=1&playsinline=1`;
+
+      return (
+        <div className="mt-2.5 overflow-hidden rounded-2xl border border-accent-line/60 bg-surface shadow-sm max-w-xl">
+          <div className="relative w-full aspect-video bg-black overflow-hidden">
+            {shouldPlay ? (
+              <iframe
+                key={item.youtubeId}
+                src={embedSrc}
+                title={item.title}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                allowFullScreen
+                referrerPolicy="strict-origin-when-cross-origin"
+                className="w-full h-full border-0"
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={handlePlayPauseClick}
+                aria-label={`Play ${item.title}`}
+                className="group relative w-full h-full cursor-pointer"
+              >
+                <img
+                  src={item.artworkUrl || `https://i.ytimg.com/vi/${item.youtubeId}/hqdefault.jpg`}
+                  alt={item.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 flex items-center justify-center bg-black/30 group-hover:bg-black/20 transition">
+                  <div className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-white shadow-xl group-hover:scale-105 transition">
+                    <Play className="w-6 h-6 fill-current ml-0.5" />
+                  </div>
+                </div>
+                {item.durationText && (
+                  <span className="absolute right-2.5 bottom-2.5 rounded-md bg-black/80 px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums">
+                    {item.durationText}
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
+
+          <div className="p-3 space-y-2.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-ink-strong line-clamp-2 leading-snug">
+                  {item.title}
+                </div>
+                <div className="text-xs text-ink-muted truncate mt-0.5">
+                  {item.artist}
+                  {item.durationText ? ` · ${item.durationText}` : ""}
+                </div>
+              </div>
+              {fullUrl && (
+                <button
+                  type="button"
+                  onClick={() => openLink(fullUrl, item.title)}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-line bg-surface-raised px-2.5 py-1 text-[11px] font-medium text-ink hover:border-accent-line hover:text-accent-text transition cursor-pointer"
+                >
+                  <span>Full</span>
+                  <ExternalLink className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1">
+                {media.items.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={handlePrev}
+                    aria-label="Previous video"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer"
+                  >
+                    <SkipBack className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handlePlayPauseClick}
+                  aria-label={shouldPlay ? "Pause video" : "Play video"}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-white hover:bg-accent-hover transition cursor-pointer"
+                >
+                  {shouldPlay ? (
+                    <Pause className="w-4 h-4 fill-current" />
+                  ) : (
+                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                  )}
+                </button>
+                {media.items.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={handleNext}
+                    aria-label="Next video"
+                    className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer"
+                  >
+                    <SkipForward className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              {media.items.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setShowQueue((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-line bg-surface-raised px-2.5 py-1 text-[11px] font-medium text-ink hover:bg-surface-hover transition cursor-pointer"
+                >
+                  <span>More ({media.items.length})</span>
+                  {showQueue ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
+            </div>
+
+            {showQueue && media.items.length > 1 && (
+              <div className="pt-2 border-t border-line space-y-1 max-h-56 overflow-y-auto">
+                {media.items.map((v, idx) => {
+                  const selected = idx === effectiveIndex;
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => handleSelect(idx)}
+                      className={`w-full flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition cursor-pointer ${
+                        selected
+                          ? "bg-accent-soft border border-accent-line"
+                          : "hover:bg-surface-hover"
+                      }`}
+                    >
+                      {v.artworkUrl ? (
+                        <img
+                          src={v.artworkUrl}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="h-10 w-16 rounded-lg object-cover shrink-0 bg-black"
+                        />
+                      ) : (
+                        <div className="h-10 w-16 rounded-lg bg-surface-raised flex items-center justify-center shrink-0">
+                          <Video className="w-4 h-4 text-ink-muted" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-ink-strong line-clamp-1">
+                          {v.title}
+                        </div>
+                        <div className="text-[11px] text-ink-muted truncate">
+                          {v.artist}
+                          {v.durationText ? ` · ${v.durationText}` : ""}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="mt-2.5 overflow-hidden rounded-2xl border border-accent-line/60 bg-surface shadow-sm max-w-xl">
         {/* Video Viewport */}

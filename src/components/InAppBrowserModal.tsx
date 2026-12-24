@@ -262,6 +262,8 @@ export const InAppBrowserProvider: React.FC<InAppBrowserProviderProps> = ({
         }
       } else if (data.type === "RK_AI_TITLE" && typeof data.title === "string" && data.title.trim()) {
         setPageTitle(data.title.trim());
+      } else if (data.type === "RK_AI_SUMMARIZE") {
+        handleSummarizeInChat();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -486,11 +488,13 @@ export const InAppBrowserProvider: React.FC<InAppBrowserProviderProps> = ({
                       <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-1.5 bg-surface-raised/80 border-b border-line text-[11px] text-ink-muted">
                         <span className="truncate">
                           {useProxy
-                            ? "Viewing through Rk Ai secure in-app browser. For real account login or UPI/bank payments, use the official site or in-app Booking tab."
-                            : "Direct interactive view. If this site appears blank, switch to Proxy mode or Reader View."}
+                            ? "Viewing through Rk Ai in-app browser. Sites with strict security automatically show a live readable digest."
+                            : pageData && !pageData.canEmbed
+                              ? "This site blocks direct embedding (refused to connect). Switch back to Proxy mode or Reader View."
+                              : "Direct interactive view. If this site appears blank, switch to Proxy mode or Reader View."}
                         </span>
                         <div className="flex items-center gap-2 shrink-0">
-                          {useProxy && (
+                          {useProxy && pageData?.canEmbed && (
                             <button
                               type="button"
                               onClick={() => {
@@ -500,6 +504,18 @@ export const InAppBrowserProvider: React.FC<InAppBrowserProviderProps> = ({
                               className="underline font-medium text-ink hover:text-accent-text cursor-pointer"
                             >
                               Direct
+                            </button>
+                          )}
+                          {!useProxy && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setUseProxy(true);
+                                setIframeKey((k) => k + 1);
+                              }}
+                              className="underline font-medium text-ink hover:text-accent-text cursor-pointer"
+                            >
+                              Proxy
                             </button>
                           )}
                           <button
