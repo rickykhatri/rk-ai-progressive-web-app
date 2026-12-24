@@ -28,6 +28,24 @@ export interface GroundedSource {
   title?: string;
 }
 
+export interface ChatMediaItem {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  artworkUrl: string;
+  previewUrl: string;
+  viewUrl: string;
+  durationMs: number;
+}
+
+export interface ChatMediaPayload {
+  kind: "music" | "video";
+  query: string;
+  items: ChatMediaItem[];
+  youtubeSearchUrl?: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -35,6 +53,7 @@ export interface ChatMessage {
   createdAt: number;
   attachments?: ChatAttachment[];
   sources?: GroundedSource[];
+  media?: ChatMediaPayload;
   model?: ModelId;
   error?: string;
 }

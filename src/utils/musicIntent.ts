@@ -29,13 +29,22 @@ export type VideoIntent =
   | { type: "control_video"; action: "pause" | "resume" | "stop" | "next" | "prev" };
 
 const NON_MUSIC_PLAY_TARGETS =
-  /^(?:a\s+game|games|chess|cricket|football|soccer|tennis|cards|ludo|minecraft|roblox|pubg|valorant|fortnite|video|videos|movie|movies|store|google\s+play|role|around|fair|safe|dumb|hard|along|down|it\s+safe|well|nicely|together|with\s+me|with\s+my|pause|button|ground|list|station|dough)\b/i;
+  /^(?:a\s+game|games|chess|cricket|football|soccer|tennis|cards|ludo|minecraft|roblox|pubg|valorant|fortnite|video|videos|movie|movies|store|google\s+play|role|around|fair|safe|dumb|hard|along|down|it\s+safe|well|nicely|together|with\s+me|with\s+my|pause|button|ground|list|station|dough|store)\b/i;
+
+const NON_VIDEO_WATCH_TARGETS =
+  /^(?:out|me|my|your|our|their|his|her|it|this|that|up|over|for|price|prices|review|reviews|brand|brands|strap|straps|band|bands|battery|repair|store|shop|buy|sale|online|smart|apple|galaxy|rolex|casio|titan|fastrack|fossil|garmin|time|clock|alarm|alarms|weather|news\s+tomorrow)\b/i;
 
 function cleanQuery(raw: string): string {
   return raw
-    .replace(/^(?:the\s+music\s+video|a\s+music\s+video|music\s+video|video\s+song|the\s+video|a\s+video|the\s+song|a\s+song|video|clip|song|music|track|gaana|gana)\s+/i, "")
-    .replace(/^(?:of|for)\s+/i, "")
-    .replace(/\s+(?:please|for\s+me|right\s+now|now|here|in\s+chat|on\s+speaker|loudly|out\s+loud|video)$/i, "")
+    .replace(
+      /^(?:the\s+music\s+video|a\s+music\s+video|official\s+music\s+video|official\s+video|music\s+video|video\s+song|the\s+video|a\s+video|the\s+song|a\s+song|the\s+trailer|a\s+trailer|on\s+youtube|youtube|video|clip|song|music|track|gaana|gana|mv|mp3)\s+/i,
+      ""
+    )
+    .replace(/^(?:of|for|some|me)\s+/i, "")
+    .replace(
+      /\s+(?:please|plz|for\s+me|right\s+now|now|here|in\s+chat|on\s+speaker|loudly|out\s+loud|official\s+video|music\s+video|video\s+song|on\s+youtube|youtube|video|song|track|gaana|gana|mv|mp3)$/i,
+      ""
+    )
     .replace(/^[:"'`\s]+|[:"'`\s.!?]+$/g, "")
     .trim();
 }
@@ -43,7 +52,10 @@ function cleanQuery(raw: string): string {
 /**
  * Detects hidden on-demand video search/play and playback control commands from chat text.
  */
-export function detectVideoIntent(input: string): VideoIntent | null {
+export function detectVideoIntent(
+  input: string,
+  hasActiveVideo = false
+): VideoIntent | null {
   const raw = input.trim();
   if (!raw || raw.length > 140) return null;
   const lower = raw.toLowerCase();
@@ -65,18 +77,64 @@ export function detectVideoIntent(input: string): VideoIntent | null {
     return { type: "control_video", action: "prev" };
   }
 
-  // Explicit video search / play patterns
+  // Bare playback commands when a video card is actively playing
+  if (hasActiveVideo) {
+    if (/^(?:please\s+)?pause[.!?]*$/i.test(lower)) {
+      return { type: "control_video", action: "pause" };
+    }
+    if (/^(?:please\s+)?(?:resume|unpause|continue)[.!?]*$/i.test(lower)) {
+      return { type: "control_video", action: "resume" };
+    }
+    if (/^(?:please\s+)?(?:next|skip)[.!?]*$/i.test(lower)) {
+      return { type: "control_video", action: "next" };
+    }
+    if (/^(?:please\s+)?(?:prev|previous)[.!?]*$/i.test(lower)) {
+      return { type: "control_video", action: "prev" };
+    }
+    if (/^(?:please\s+)?stop[.!?]*$/i.test(lower)) {
+      return { type: "control_video", action: "stop" };
+    }
+  }
+
+  // Explicit video search / play / watch patterns
   const patterns: RegExp[] = [
-    /^(?:can\s+you\s+|could\s+you\s+|please\s+)?(?:play|watch|show|search|find|put\s+on)\s+(?:me\s+)?(?:the\s+|a\s+)?(?:music\s+video|video\s+song|video)\s+(?:of\s+|for\s+)?(.+)$/i,
-    /^(.+?)\s+(?:music\s+video|video\s+song|video)\s+(?:play|watch|chalao|dikhao|bajao)$/i,
+    // "play video Kesariya", "watch music video Believer", "show me the video of Shape of You"
+    /^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+|plz\s+)?(?:play|watch|show|open|put\s+on|stream|load|search|find)\s+(?:me\s+)?(?:the\s+|a\s+|an\s+)?(?:official\s+)?(?:music\s+video|video\s+song|video|mv|trailer|clip)\s+(?:of\s+|for\s+|from\s+)?(.+)$/i,
+    // "play youtube Kesariya", "watch on youtube Believer"
+    /^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+|plz\s+)?(?:play|watch|open|search|find)\s+(?:on\s+)?youtube\s+(.+)$/i,
+    // "youtube Kesariya", "kesariya youtube"
+    /^youtube\s+(.+)$/i,
+    /^(.+?)\s+(?:on\s+youtube)$/i,
+    // "Kesariya video play", "Believer official video", "Pushpa 2 trailer", "Tum Hi Ho video chalao"
+    /^(.+?)\s+(?:official\s+video|music\s+video|video\s+song|video|mv|trailer)(?:\s+(?:play|watch|chalao|dikhao|bajao))?$/i,
+    // "watch Kesariya", "watch Believer"
+    /^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+|plz\s+)?watch\s+(?:the\s+)?(.+)$/i,
   ];
 
-  for (const re of patterns) {
-    const m = raw.match(re);
+  for (let i = 0; i < patterns.length; i++) {
+    const m = raw.match(patterns[i]);
     if (!m) continue;
-    const cleaned = cleanQuery(m[1] || "");
+    const candidateRaw = (m[1] || "").trim();
+
+    // Avoid hijacking creation/editing requests ("create a video", "how to edit video", "make video")
+    if (
+      /^(?:create|make|generate|edit|convert|download|compress|how\s+to|what\s+is|why\s+is|best|explain)\b/i.test(
+        candidateRaw
+      ) ||
+      /\b(?:editor|editing|maker|generator|format|codec|resolution|converter|camera|call|conference|chat|pdf|settings?)\b/i.test(
+        raw
+      )
+    ) {
+      continue;
+    }
+
+    if (i === 5 && NON_VIDEO_WATCH_TARGETS.test(candidateRaw)) {
+      continue;
+    }
+
+    const cleaned = cleanQuery(candidateRaw);
     if (!cleaned || cleaned.length < 2) continue;
-    if (/^(?:game|call|conference|chat|editing|editor|maker|create|generate|pdf)$/i.test(cleaned)) {
+    if (/^(?:game|call|conference|chat|editing|editor|maker|create|generate|pdf|now|here|it)$/i.test(cleaned)) {
       continue;
     }
     return { type: "play_video", query: cleaned };
@@ -89,19 +147,28 @@ export function detectVideoIntent(input: string): VideoIntent | null {
  * Detects song search/play commands and playback control commands from chat text.
  * Returns null for ordinary conversation so the music feature stays completely invisible.
  */
-export function detectMusicIntent(input: string): MusicIntent | null {
+export function detectMusicIntent(
+  input: string,
+  hasActiveMusic = false
+): MusicIntent | null {
   const raw = input.trim();
   if (!raw || raw.length > 140) return null;
   const lower = raw.toLowerCase();
 
   // Direct playback control commands
-  if (/^(?:please\s+)?(?:pause|hold)\s*(?:the\s*)?(?:song|music|track|audio|it)?[.!?]*$/i.test(lower) && /\b(song|music|track|audio|pause)\b/i.test(lower)) {
+  if (
+    /^(?:please\s+)?(?:pause|hold)\s*(?:the\s*)?(?:song|music|track|audio|it)?[.!?]*$/i.test(lower) &&
+    /\b(song|music|track|audio|pause)\b/i.test(lower)
+  ) {
     return { type: "control", action: "pause" };
   }
   if (/^(?:please\s+)?(?:stop|close|turn\s+off|mute|end)\s*(?:the\s*)?(?:song|music|track|audio|player)[.!?]*$/i.test(lower)) {
     return { type: "control", action: "stop" };
   }
-  if (/^(?:please\s+)?(?:resume|unpause|continue)\s*(?:the\s*)?(?:song|music|track|audio)?[.!?]*$/i.test(lower) && /\b(song|music|track|audio|resume|unpause)\b/i.test(lower)) {
+  if (
+    /^(?:please\s+)?(?:resume|unpause|continue)\s*(?:the\s*)?(?:song|music|track|audio)?[.!?]*$/i.test(lower) &&
+    /\b(song|music|track|audio|resume|unpause)\b/i.test(lower)
+  ) {
     return { type: "control", action: "resume" };
   }
   if (/^(?:please\s+)?(?:next|skip)\s*(?:the\s*)?(?:song|music|track)[.!?]*$/i.test(lower)) {
@@ -111,12 +178,29 @@ export function detectMusicIntent(input: string): MusicIntent | null {
     return { type: "control", action: "prev" };
   }
 
+  // Bare playback commands when a music card is actively playing
+  if (hasActiveMusic) {
+    if (/^(?:please\s+)?(?:next|skip)[.!?]*$/i.test(lower)) {
+      return { type: "control", action: "next" };
+    }
+    if (/^(?:please\s+)?(?:prev|previous)[.!?]*$/i.test(lower)) {
+      return { type: "control", action: "prev" };
+    }
+    if (/^(?:please\s+)?stop[.!?]*$/i.test(lower)) {
+      return { type: "control", action: "stop" };
+    }
+    if (/^(?:please\s+)?(?:resume|continue)[.!?]*$/i.test(lower)) {
+      return { type: "control", action: "resume" };
+    }
+  }
+
   // Explicit song search / play patterns
   const patterns: RegExp[] = [
-    /^(?:can\s+you\s+|could\s+you\s+|please\s+)?(?:play\s+(?:me\s+)?(?:the\s+song|a\s+song|song|music|track)\s+)(.+)$/i,
-    /^(?:can\s+you\s+|could\s+you\s+|please\s+)?(?:search|find|put\s+on|listen\s+to)\s+(?:the\s+song\s+|a\s+song\s+|song\s+|music\s+|track\s+)?(.+)$/i,
-    /^(?:can\s+you\s+|could\s+you\s+|please\s+)?play\s+(?:me\s+)?(.+)$/i,
-    /^(.+?)\s+(?:song|gaana|gana)\s+(?:play|bajao)$/i,
+    /^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+|plz\s+)?(?:play\s+(?:me\s+)?(?:the\s+song|a\s+song|some\s+|song|music|track|audio|gaana|gana)\s+)(.+)$/i,
+    /^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+|plz\s+)?(?:search|find|put\s+on|listen\s+to|listen|hear|stream|sunao|bajao)\s+(?:the\s+song\s+|a\s+song\s+|song\s+|music\s+|track\s+)?(.+)$/i,
+    /^(?:can\s+(?:you|u)\s+|could\s+you\s+|please\s+|plz\s+)?play\s+(?:me\s+)?(.+)$/i,
+    /^(.+?)\s+(?:song|gaana|gana|track|mp3)(?:\s+(?:play|bajao|sunao))?$/i,
+    /^(?:song|gaana|gana)\s+(.+)$/i,
   ];
 
   for (let i = 0; i < patterns.length; i++) {
@@ -124,8 +208,20 @@ export function detectMusicIntent(input: string): MusicIntent | null {
     if (!m) continue;
     const candidateRaw = (m[1] || "").trim();
 
-    // For generic "search/find ..." require music keywords so normal web searches aren't hijacked
-    if (i === 1 && !/\b(song|music|track|gaana|gana|listen\s+to)\b/i.test(raw)) {
+    // Avoid hijacking informational queries about songs ("who sang...", "song lyrics...", "explain song")
+    if (
+      /\b(lyrics?|meaning|chords?|singer|who\s+sang|composer|released?|history|review|download|app|converter|maker|generate|create|how\s+to)\b/i.test(
+        raw
+      )
+    ) {
+      continue;
+    }
+
+    // For generic "search/find/hear ..." require music keywords unless "listen to" / "put on" / "sunao" / "bajao"
+    if (
+      i === 1 &&
+      !/\b(song|music|track|gaana|gana|listen\s+to|listen|hear|put\s+on|sunao|bajao)\b/i.test(raw)
+    ) {
       continue;
     }
 

@@ -73,9 +73,11 @@ export const InAppBrowserProvider: React.FC<InAppBrowserProviderProps> = ({
   const [isOpen, setIsOpen] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [historyIdx, setHistoryIdx] = useState(-1);
-  const [viewMode, setViewMode] = useState<ViewMode>("reader");
+  const [viewMode, setViewMode] = useState<ViewMode>("live");
+  const [useProxy, setUseProxy] = useState(true);
   const [addressInput, setAddressInput] = useState("");
   const [pageData, setPageData] = useState<ReadablePageData | null>(null);
+  const [pageTitle, setPageTitle] = useState<string>("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -87,7 +89,7 @@ export const InAppBrowserProvider: React.FC<InAppBrowserProviderProps> = ({
   const activeEntry = historyIdx >= 0 ? history[historyIdx] : null;
   const activeUrl = activeEntry?.url ?? "";
 
-  const loadPage = useCallback(async (targetUrl: string) => {
+  const loadPage = useCallback(async (targetUrl: string, preferredMode: ViewMode = "live") => {
     const safeUrl = sanitizeHttpUrl(targetUrl);
     if (!safeUrl) {
       setError("Only valid http:// or https:// web links can be opened here.");
@@ -103,7 +105,11 @@ export const InAppBrowserProvider: React.FC<InAppBrowserProviderProps> = ({
     setIsLoading(true);
     setError(null);
     setPageData(null);
-    setViewMode("reader");
+    setPageTitle("");
+    setViewMode(preferredMode);
+    // Start Live Web in isolated proxy mode unless we know it embeds directly
+    setUseProxy(true);
+    setIframeKey((k) => k + 1);
     scrollBodyRef.current?.scrollTo({ top: 0 });
 
     try {
@@ -121,6 +127,9 @@ export const InAppBrowserProvider: React.FC<InAppBrowserProviderProps> = ({
 
       setPageData(payload);
       setAddressInput(payload.finalUrl || safeUrl);
+      if (payload.title) setPageTitle(payload.title);
+      // Use direct iframe only when the upstream site explicitly allows embedding
+      setUseProxy(!payload.canEmbed);
     } catch (err) {
       if ((err as Error).name !== "AbortError") {
         setError(
@@ -243,9 +252,25 @@ export const InAppBrowserProvider: React.FC<InAppBrowserProviderProps> = ({
         closeBrowser();
       }
     };
+    const onMessage = (e: MessageEvent) => {
+      const data = e.data as { type?: string; url?: string; title?: string } | null;
+      if (!data || typeof data !== "object") return;
+      if (data.type === "RK_AI_NAV" && typeof data.url === "string") {
+        const safe = sanitizeHttpUrl(data.url);
+        if (safe && safe !== activeUrl) {
+          navigateTo(safe, data.title || undefined);
+        }
+      } else if (data.type === "RK_AI_TITLE" && typeof data.title === "string" && data.title.trim()) {
+        setPageTitle(data.title.trim());
+      }
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, closeBrowser]);
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("message", onMessage);
+    };
+  }, [isOpen, closeBrowser, activeUrl, navigateTo]);
 
   const renderSegments = (segments: InlineSegment[]) =>
     segments.map((seg, i) => {
@@ -377,9 +402,21 @@ export const InAppBrowserProvider: React.FC<InAppBrowserProviderProps> = ({
                 </button>
               </div>
 
-              {/* Second row: Reader / Live Site Toggle + External Fallback */}
-              <div className="flex items-center justify-between gap-2">
+              {/* Second row: Live Web / Reader View Toggle + Proxy Switch + External Fallback */}
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1 rounded-xl bg-surface p-0.5 border border-line">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("live")}
+                    className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
+                      viewMode === "live"
+                        ? "bg-accent text-white shadow-xs"
+                        : "text-ink-muted hover:text-ink-strong"
+                    }`}
+                  >
+                    <Monitor className="w-3.5 h-3.5" />
+                    <span>Live Web</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setViewMode("reader")}
@@ -392,23 +429,24 @@ export const InAppBrowserProvider: React.FC<InAppBrowserProviderProps> = ({
                     <BookOpen className="w-3.5 h-3.5" />
                     <span>Reader View</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("live")}
-                    className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition cursor-pointer ${
-                      viewMode === "live"
-                        ? "bg-accent text-white shadow-xs"
-                        : "text-ink-muted hover:text-ink-strong"
-                    }`}
-                  >
-                    <Monitor className="w-3.5 h-3.5" />
-                    <span>Live Site</span>
-                  </button>
                 </div>
 
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="hidden sm:inline text-[11px] text-ink-muted truncate">
-                    {displayHost}
+                  {viewMode === "live" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUseProxy((p) => !p);
+                        setIframeKey((k) => k + 1);
+                      }}
+                      title="Toggle between In-App Proxy (works for most blocked sites) and Direct Frame"
+                      className="rounded-lg border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-ink-muted hover:text-ink-strong hover:bg-surface-hover transition whitespace-nowrap cursor-pointer"
+                    >
+                      {useProxy ? "Mode: Proxy" : "Mode: Direct"}
+                    </button>
+                  )}
+                  <span className="hidden sm:inline text-[11px] text-ink-muted truncate max-w-[180px]">
+                    {pageTitle ? `${pageTitle} · ${displayHost}` : displayHost}
                     {pageData?.readTimeMinutes && viewMode === "reader" && !pageData.isImage
                       ? ` · ${pageData.readTimeMinutes} min read`
                       : ""}
@@ -432,45 +470,56 @@ export const InAppBrowserProvider: React.FC<InAppBrowserProviderProps> = ({
             {/* Viewport Content */}
             {viewMode === "live" ? (
               <div className="flex-1 flex flex-col min-h-0 bg-canvas">
-                {pageData && !pageData.canEmbed && (
-                  <div className="flex items-center justify-between gap-2 px-4 py-2 bg-amber-500/10 border-b border-amber-500/20 text-xs text-amber-700 dark:text-amber-300">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">
-                        This site restricts embedded frames. If it looks blank, switch back to{" "}
-                        <strong>Reader View</strong>.
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setViewMode("reader")}
-                      className="shrink-0 underline font-medium cursor-pointer"
-                    >
-                      Reader View
-                    </button>
-                  </div>
-                )}
                 {(() => {
                   const frameUrl = sanitizeHttpUrl(pageData?.finalUrl || activeUrl);
                   if (!frameUrl) return null;
-                  let isSameOrigin = false;
-                  try {
-                    isSameOrigin = new URL(frameUrl).origin === window.location.origin;
-                  } catch {
-                    isSameOrigin = true;
-                  }
-                  const sandboxValue = isSameOrigin
-                    ? "allow-scripts allow-forms"
+                  const iframeSrc = useProxy
+                    ? `/api/web-proxy?url=${encodeURIComponent(frameUrl)}`
+                    : frameUrl;
+                  // CRITICAL: Never grant allow-same-origin to proxied third-party HTML so it stays isolated from Rk Ai storage/cookies/API.
+                  const sandboxValue = useProxy
+                    ? "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
                     : "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-same-origin";
+
                   return (
-                    <iframe
-                      key={`${iframeKey}-${frameUrl}`}
-                      src={frameUrl}
-                      title={pageData?.title || activeEntry?.title || "In-App Web Page"}
-                      sandbox={sandboxValue}
-                      referrerPolicy="no-referrer"
-                      className="flex-1 w-full bg-white border-0"
-                    />
+                    <>
+                      <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-1.5 bg-surface-raised/80 border-b border-line text-[11px] text-ink-muted">
+                        <span className="truncate">
+                          {useProxy
+                            ? "Viewing through Rk Ai secure in-app browser. For real account login or UPI/bank payments, use the official site or in-app Booking tab."
+                            : "Direct interactive view. If this site appears blank, switch to Proxy mode or Reader View."}
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {useProxy && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setUseProxy(false);
+                                setIframeKey((k) => k + 1);
+                              }}
+                              className="underline font-medium text-ink hover:text-accent-text cursor-pointer"
+                            >
+                              Direct
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setViewMode("reader")}
+                            className="underline font-medium text-accent-text cursor-pointer"
+                          >
+                            Reader
+                          </button>
+                        </div>
+                      </div>
+                      <iframe
+                        key={`${iframeKey}-${useProxy ? "p" : "d"}-${frameUrl}`}
+                        src={iframeSrc}
+                        title={pageTitle || pageData?.title || activeEntry?.title || "In-App Web Page"}
+                        sandbox={sandboxValue}
+                        referrerPolicy="no-referrer"
+                        className="flex-1 w-full bg-white border-0"
+                      />
+                    </>
                   );
                 })()}
               </div>

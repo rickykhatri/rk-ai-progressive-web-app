@@ -42,6 +42,7 @@ import type {
 import { STARTER_PROMPTS } from "../data/assistants";
 import { useSpeechInput } from "../hooks/useSpeechInput";
 import { MarkdownRenderer } from "./MarkdownRenderer";
+import { InlineChatMediaCard } from "./InlineChatMediaCard";
 import { useInAppBrowser } from "./InAppBrowserModal";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { RkLogo } from "./RkLogo";
@@ -82,6 +83,12 @@ interface ChatViewportProps {
   onOpenBooking?: (prefill?: BookingPrefill) => void;
   activeAlarmCount?: number;
   musicPlayerSlot?: React.ReactNode;
+  activeMediaId?: string | null;
+  activeMediaIndex?: number;
+  activeMediaPlaying?: boolean;
+  onActivateMedia?: (messageId: string, index: number, play: boolean) => void;
+  onToggleMediaPlay?: (messageId: string, play: boolean) => void;
+  onSelectMediaIndex?: (messageId: string, index: number) => void;
 }
 
 const PARSED_DOC_EXTENSIONS = new Set([
@@ -248,6 +255,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   onOpenBooking,
   activeAlarmCount = 0,
   musicPlayerSlot,
+  activeMediaId = null,
+  activeMediaIndex = 0,
+  activeMediaPlaying = false,
+  onActivateMedia,
+  onToggleMediaPlay,
+  onSelectMediaIndex,
 }) => {
   const { openLink } = useInAppBrowser();
   const [draft, setDraft] = useState("");
@@ -847,6 +860,20 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         <span className="inline-block h-1.5 w-1.5 rounded-full bg-accent animate-bounce" />
                       </div>
                     ) : null}
+
+                    {/* Inline Music / Video Player directly inside the chat message */}
+                    {msg.media && msg.media.items.length > 0 && (
+                      <InlineChatMediaCard
+                        messageId={msg.id}
+                        media={msg.media}
+                        isActive={activeMediaId === msg.id}
+                        isPlaying={activeMediaId === msg.id && activeMediaPlaying}
+                        activeIndex={activeMediaId === msg.id ? activeMediaIndex : 0}
+                        onActivate={(id, i, play) => onActivateMedia?.(id, i, play)}
+                        onTogglePlay={(id, play) => onToggleMediaPlay?.(id, play)}
+                        onSelectIndex={(id, i) => onSelectMediaIndex?.(id, i)}
+                      />
+                    )}
 
                     {/* Smart Email Draft Card when reply contains an email draft */}
                     {emailInfo?.parsed && (

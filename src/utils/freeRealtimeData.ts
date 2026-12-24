@@ -7,17 +7,67 @@ export interface RealtimeDataResult {
   hasData: boolean;
   contextText: string;
   sources: RealtimeSource[];
+  fallbackMarkdown?: string;
 }
 
 function cleanHtml(text: string): string {
   return text
-    .replace(/<[^>]+>/g, "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/<[^>]+>/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    .replace(/&#39;|&apos;/g, "'")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Fetch general web search results from Bing RSS (free, no API key required)
+ */
+async function fetchWebResults(
+  query: string
+): Promise<{ lines: string[]; sources: RealtimeSource[]; items: Array<{ title: string; url: string; snippet: string }> }> {
+  const lines: string[] = [];
+  const sources: RealtimeSource[] = [];
+  const items: Array<{ title: string; url: string; snippet: string }> = [];
+
+  try {
+    const searchUrl = `https://www.bing.com/search?q=${encodeURIComponent(query)}&format=rss&count=8`;
+    const res = await fetch(searchUrl, {
+      signal: AbortSignal.timeout(3200),
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
+    });
+    if (!res.ok) return { lines, sources, items };
+
+    const xml = await res.text();
+    const itemRegex = /<item>([\s\S]*?)<\/item>/g;
+    const seen = new Set<string>();
+
+    for (const match of xml.matchAll(itemRegex)) {
+      const block = match[1];
+      const titleMatch = block.match(/<title>([\s\S]*?)<\/title>/);
+      const linkMatch = block.match(/<link>([\s\S]*?)<\/link>/);
+      const descMatch = block.match(/<description>([\s\S]*?)<\/description>/);
+
+      const title = titleMatch ? cleanHtml(titleMatch[1]) : "";
+      const url = linkMatch ? cleanHtml(linkMatch[1]) : "";
+      const snippet = descMatch ? cleanHtml(descMatch[1]) : "";
+
+      if (!title || !url || !url.startsWith("http") || seen.has(url)) continue;
+      seen.add(url);
+
+      lines.push(`• ${title}: ${snippet || title} (${url})`);
+      sources.push({ title, url });
+      items.push({ title, url, snippet });
+      if (items.length >= 6) break;
+    }
+  } catch {
+    // ignore
+  }
+
+  return { lines, sources, items };
 }
 
 /**
@@ -238,6 +288,7 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
   const normalized = trimmed.toLowerCase();
   const contextParts: string[] = [];
   const allSources: RealtimeSource[] = [];
+  const fallbackSections: string[] = [];
 
   const tasks: Promise<void>[] = [];
 
@@ -251,7 +302,10 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
     const city = weatherCityMatch[1].trim();
     tasks.push(
       fetchLiveWeather(city).then(({ text, source }) => {
-        if (text) contextParts.push(text);
+        if (text) {
+          contextParts.push(text);
+          fallbackSections.push(text);
+        }
         if (source) allSources.push(source);
       })
     );
@@ -268,7 +322,10 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
   ) {
     tasks.push(
       fetchLiveCrypto().then(({ text, sources }) => {
-        if (text) contextParts.push(text);
+        if (text) {
+          contextParts.push(text);
+          fallbackSections.push(text);
+        }
         if (sources.length > 0) allSources.push(...sources);
       })
     );
@@ -286,17 +343,29 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
     const base = baseMatch ? baseMatch[1].toUpperCase() : "USD";
     tasks.push(
       fetchLiveForex(base).then(({ text, source }) => {
-        if (text) contextParts.push(text);
+        if (text) {
+          contextParts.push(text);
+          fallbackSections.push(text);
+        }
         if (source) allSources.push(source);
       })
     );
   }
 
-  // 4. Always fetch Google News RSS for live events, headlines, current events, sports, etc.
+  // 4. General Web Search (Bing RSS) so ANY factual, product, place, or how-to question gets live web results
+  const cleanedSearchQuery = trimmed
+    .replace(/^(?:please\s+|can\s+you\s+|could\s+you\s+)?(?:search\s+(?:the\s+web\s+)?(?:for\s+|about\s+)?|google\s+|look\s+up\s+|find\s+out\s+about\s+)/i, "")
+    .trim() || trimmed;
+
   tasks.push(
-    fetchGoogleNews(trimmed).then(({ lines, sources }) => {
+    fetchWebResults(cleanedSearchQuery).then(({ lines, sources, items }) => {
       if (lines.length > 0) {
-        contextParts.push(`[Live Real-Time News & Web Results]:\n${lines.join("\n")}`);
+        contextParts.push(`[Live Web Search Results]:\n${lines.join("\n")}`);
+        const mdList = items
+          .slice(0, 5)
+          .map((it) => `- **[${it.title}](${it.url})**${it.snippet ? ` — ${it.snippet}` : ""}`)
+          .join("\n");
+        fallbackSections.push(`### Web Results\n${mdList}`);
       }
       if (sources.length > 0) {
         allSources.push(...sources);
@@ -304,18 +373,32 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
     })
   );
 
-  // 5. Fetch Wikipedia if query looks like knowledge / concept / entity query
+  // 5. Fetch Google News RSS for live events, headlines, current events, sports, etc.
+  tasks.push(
+    fetchGoogleNews(cleanedSearchQuery).then(({ lines, sources }) => {
+      if (lines.length > 0) {
+        contextParts.push(`[Live Real-Time News Results]:\n${lines.join("\n")}`);
+        fallbackSections.push(`### Recent News\n${lines.slice(0, 4).map((l) => l.replace(/^• /, "- ")).join("\n")}`);
+      }
+      if (sources.length > 0) {
+        allSources.push(...sources);
+      }
+    })
+  );
+
+  // 6. Fetch Wikipedia if query looks like knowledge / concept / entity query
   const isEntityOrConcept =
-    trimmed.length > 8 &&
+    cleanedSearchQuery.length >= 3 &&
     !normalized.includes("weather") &&
     !normalized.includes("horoscope") &&
     !normalized.includes("today's price");
 
   if (isEntityOrConcept) {
     tasks.push(
-      fetchWikipediaKnowledge(trimmed).then(({ lines, sources }) => {
+      fetchWikipediaKnowledge(cleanedSearchQuery).then(({ lines, sources }) => {
         if (lines.length > 0) {
           contextParts.push(`[Encyclopedia Knowledge]:\n${lines.join("\n")}`);
+          fallbackSections.push(`### Reference Summary\n${lines.map((l) => l.replace(/^• /, "- ")).join("\n")}`);
         }
         if (sources.length > 0) {
           allSources.push(...sources);
@@ -332,7 +415,11 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
   for (const s of allSources) {
     if (!seenUrls.has(s.url)) {
       seenUrls.add(s.url);
-      uniqueSources.push(s.title ? s : { ...s, title: new URL(s.url).hostname });
+      try {
+        uniqueSources.push(s.title ? s : { ...s, title: new URL(s.url).hostname });
+      } catch {
+        // skip invalid url
+      }
     }
   }
 
@@ -344,13 +431,19 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
   const contextText = [
     `=== VERIFIED FREE REAL-TIME WEB DATA (Live Snapshot: ${nowIso}) ===`,
     ...contextParts,
-    "Use the verified live data above to directly, accurately answer questions about current events, scores, weather, crypto, or news without apologizing or refusing.",
+    "Use the verified live web, news, encyclopedia, weather, crypto, or forex data above to directly and accurately answer the user's question without apologizing or refusing.",
     "==================================================================",
   ].join("\n\n");
+
+  const fallbackMarkdown =
+    fallbackSections.length > 0
+      ? `Here are the latest results I found for **${cleanedSearchQuery}**:\n\n${fallbackSections.join("\n\n")}`
+      : undefined;
 
   return {
     hasData: true,
     contextText,
-    sources: uniqueSources.slice(0, 6),
+    sources: uniqueSources.slice(0, 8),
+    fallbackMarkdown,
   };
 }

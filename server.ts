@@ -8,7 +8,7 @@ import { getFreeRealtimeData, type RealtimeDataResult } from "./src/utils/freeRe
 import { parseUploadedFile } from "./src/utils/fileParser.ts";
 import { callMcpTool, getMcpStatus, type McpToolDefinition } from "./src/utils/mcpClient.ts";
 import { fetchGoogleSuggestions, runBrowserStyleSearch } from "./src/utils/webSearchEngine.ts";
-import { fetchReadablePage } from "./src/utils/pageReader.ts";
+import { fetchReadablePage, validatePublicUrl } from "./src/utils/pageReader.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -276,6 +276,150 @@ async function startServer() {
     }
   });
 
+  app.get("/api/web-proxy", async (req: Request, res: Response) => {
+    const rawUrl = typeof req.query.url === "string" ? req.query.url.trim() : "";
+    if (!rawUrl || rawUrl.length > 2048) {
+      res.status(400).type("text/html").send("<h3>Invalid web URL.</h3>");
+      return;
+    }
+
+    const escapeAttr = (s: string) =>
+      s
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
+    try {
+      let currentUrl = await validatePublicUrl(rawUrl);
+      let upstream: globalThis.Response | null = null;
+
+      for (let hop = 0; hop <= 4; hop++) {
+        const resp = await fetch(currentUrl.toString(), {
+          method: "GET",
+          redirect: "manual",
+          signal: AbortSignal.timeout(10000),
+          headers: {
+            "User-Agent":
+              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            Accept:
+              "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+          },
+        });
+        if (resp.status >= 300 && resp.status < 400) {
+          const loc = resp.headers.get("location");
+          if (!loc || hop === 4) {
+            throw new Error("Too many redirects while loading this page.");
+          }
+          const nextRaw = new URL(loc, currentUrl.toString()).toString();
+          currentUrl = await validatePublicUrl(nextRaw);
+          continue;
+        }
+        upstream = resp;
+        break;
+      }
+
+      if (!upstream) {
+        throw new Error("Upstream page did not respond.");
+      }
+
+      const finalUrl = currentUrl.toString();
+      const contentType = (upstream.headers.get("content-type") ?? "text/html").toLowerCase();
+
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "no-store");
+
+      // Image / media / text passthrough (capped at 4 MB)
+      if (contentType.startsWith("image/") || contentType.startsWith("text/plain")) {
+        const buf = Buffer.from(await upstream.arrayBuffer()).subarray(0, 4 * 1024 * 1024);
+        res.status(upstream.status).setHeader("Content-Type", contentType).send(buf);
+        return;
+      }
+
+      if (!contentType.includes("text/html") && !contentType.includes("application/xhtml")) {
+        res
+          .status(200)
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(
+            `<!doctype html><html><body style="font-family:system-ui,sans-serif;padding:2rem;background:#0f172a;color:#e2e8f0"><h3>Preview unavailable for this file type</h3><p style="opacity:.8">Content type: ${escapeAttr(contentType)}</p></body></html>`
+          );
+        return;
+      }
+
+      const rawText = await upstream.text();
+      const html = rawText.slice(0, 2_000_000);
+
+      // Remove frame-blocking meta tags only for isolated sandbox preview
+      const cleanedHtml = html
+        .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?(?:content-security-policy|x-frame-options)["']?[^>]*>/gi, "")
+        .replace(/<base\b[^>]*>/gi, "");
+
+      const safeBase = escapeAttr(finalUrl);
+      const bridgeScript = `<base href="${safeBase}"><script>(function(){
+  try { window.parent.postMessage({ type: "RK_AI_TITLE", title: document.title || "", url: ${JSON.stringify(finalUrl)} }, "*"); } catch (e) {}
+  document.addEventListener("DOMContentLoaded", function(){
+    try { window.parent.postMessage({ type: "RK_AI_TITLE", title: document.title || "", url: ${JSON.stringify(finalUrl)} }, "*"); } catch (e) {}
+  });
+  function resolveSafe(href) {
+    try {
+      if (!href || href.startsWith("#") || /^(javascript|data|vbscript|mailto|tel):/i.test(href)) return null;
+      var u = new URL(href, ${JSON.stringify(finalUrl)});
+      if (u.protocol === "http:" || u.protocol === "https:") return u.toString();
+    } catch (e) {}
+    return null;
+  }
+  document.addEventListener("click", function(ev) {
+    var el = ev.target;
+    while (el && el.tagName !== "A") el = el.parentElement;
+    if (!el) return;
+    var href = el.getAttribute("href");
+    var abs = resolveSafe(href);
+    if (!abs) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    try { window.parent.postMessage({ type: "RK_AI_NAV", url: abs, title: (el.innerText || "").trim().slice(0, 80) }, "*"); } catch (e) {}
+  }, true);
+  document.addEventListener("submit", function(ev) {
+    var form = ev.target;
+    if (!form || form.tagName !== "FORM") return;
+    var method = (form.getAttribute("method") || "get").toLowerCase();
+    if (method !== "get") return;
+    var action = resolveSafe(form.getAttribute("action") || ${JSON.stringify(finalUrl)});
+    if (!action) return;
+    try {
+      var u = new URL(action);
+      var fd = new FormData(form);
+      fd.forEach(function(v, k) { if (typeof v === "string") u.searchParams.set(k, v); });
+      ev.preventDefault();
+      window.parent.postMessage({ type: "RK_AI_NAV", url: u.toString(), title: "" }, "*");
+    } catch (e) {}
+  }, true);
+})();</script>`;
+
+      const injected = /<head\b[^>]*>/i.test(cleanedHtml)
+        ? cleanedHtml.replace(/<head\b[^>]*>/i, (match) => `${match}\n${bridgeScript}`)
+        : `<head>${bridgeScript}</head>\n${cleanedHtml}`;
+
+      res
+        .status(upstream.status >= 400 ? 200 : upstream.status)
+        .setHeader("Content-Type", "text/html; charset=utf-8")
+        .send(injected);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not load this webpage.";
+      const safeMsg = escapeAttr(msg);
+      const isValidation = /Invalid URL|Only http|Local or internal|Private or loopback|restricted network/i.test(
+        msg
+      );
+      res
+        .status(isValidation ? 400 : 200)
+        .setHeader("Content-Type", "text/html; charset=utf-8")
+        .send(
+          `<!doctype html><html><body style="font-family:system-ui,sans-serif;padding:2.5rem 1.5rem;background:#0f172a;color:#e2e8f0;text-align:center"><h3 style="margin-bottom:.5rem">Could not load this site inside the frame</h3><p style="font-size:13px;opacity:.75;max-width:440px;margin:0 auto">${safeMsg}</p><p style="font-size:12px;opacity:.6;margin-top:1rem">Try switching to <strong>Reader View</strong> or tapping the external browser button.</p></body></html>`
+        );
+    }
+  });
+
   app.get("/api/music-search", async (req: Request, res: Response) => {
     const rawQ = typeof req.query.q === "string" ? req.query.q.trim() : "";
     if (!rawQ || rawQ.length > 120) {
@@ -283,61 +427,73 @@ async function startServer() {
       return;
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7000);
-    try {
-      const url = `https://itunes.apple.com/search?term=${encodeURIComponent(
-        rawQ
-      )}&media=music&entity=song&limit=6`;
-      const upstream = await fetch(url, {
-        signal: controller.signal,
-        headers: { Accept: "application/json" },
-      });
-      if (!upstream.ok) {
-        res.status(502).json({ error: "Music search unavailable.", tracks: [] });
-        return;
+    const fetchItunesSongs = async (country: string) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7000);
+      try {
+        const url = `https://itunes.apple.com/search?term=${encodeURIComponent(
+          rawQ
+        )}&media=music&entity=song&country=${country}&limit=6`;
+        const upstream = await fetch(url, {
+          signal: controller.signal,
+          headers: { Accept: "application/json" },
+        });
+        if (!upstream.ok) return [];
+        const data = (await upstream.json()) as {
+          results?: Array<{
+            trackId?: number;
+            trackName?: string;
+            artistName?: string;
+            collectionName?: string;
+            artworkUrl100?: string;
+            previewUrl?: string;
+            trackViewUrl?: string;
+            trackTimeMillis?: number;
+          }>;
+        };
+        return (data.results ?? [])
+          .filter(
+            (r) =>
+              typeof r.previewUrl === "string" &&
+              r.previewUrl.startsWith("https://") &&
+              typeof r.trackName === "string"
+          )
+          .slice(0, 6)
+          .map((r) => ({
+            id: String(r.trackId ?? `${r.trackName}-${r.artistName}`),
+            title: r.trackName || "Unknown Title",
+            artist: r.artistName || "Unknown Artist",
+            album: r.collectionName || "",
+            artworkUrl:
+              typeof r.artworkUrl100 === "string" && r.artworkUrl100.startsWith("https://")
+                ? r.artworkUrl100.replace("100x100bb", "200x200bb")
+                : "",
+            previewUrl: r.previewUrl!,
+            viewUrl:
+              typeof r.trackViewUrl === "string" && r.trackViewUrl.startsWith("https://")
+                ? r.trackViewUrl
+                : "",
+            durationMs: typeof r.trackTimeMillis === "number" ? r.trackTimeMillis : 0,
+          }));
+      } finally {
+        clearTimeout(timer);
       }
-      const data = (await upstream.json()) as {
-        results?: Array<{
-          trackId?: number;
-          trackName?: string;
-          artistName?: string;
-          collectionName?: string;
-          artworkUrl100?: string;
-          previewUrl?: string;
-          trackViewUrl?: string;
-          trackTimeMillis?: number;
-        }>;
-      };
-      const tracks = (data.results ?? [])
-        .filter(
-          (r) =>
-            typeof r.previewUrl === "string" &&
-            r.previewUrl.startsWith("https://") &&
-            typeof r.trackName === "string"
-        )
-        .slice(0, 6)
-        .map((r) => ({
-          id: String(r.trackId ?? `${r.trackName}-${r.artistName}`),
-          title: r.trackName || "Unknown Title",
-          artist: r.artistName || "Unknown Artist",
-          album: r.collectionName || "",
-          artworkUrl: typeof r.artworkUrl100 === "string" && r.artworkUrl100.startsWith("https://")
-            ? r.artworkUrl100.replace("100x100bb", "200x200bb")
-            : "",
-          previewUrl: r.previewUrl!,
-          viewUrl:
-            typeof r.trackViewUrl === "string" && r.trackViewUrl.startsWith("https://")
-              ? r.trackViewUrl
-              : "",
-          durationMs: typeof r.trackTimeMillis === "number" ? r.trackTimeMillis : 0,
-        }));
+    };
 
-      res.json({ query: rawQ, tracks });
+    try {
+      let tracks = await fetchItunesSongs("US");
+      if (tracks.length === 0) {
+        tracks = await fetchItunesSongs("IN");
+      }
+      res.json({
+        query: rawQ,
+        tracks,
+        youtubeSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(
+          `${rawQ} song`
+        )}`,
+      });
     } catch {
       res.status(502).json({ error: "Unable to search songs right now.", tracks: [] });
-    } finally {
-      clearTimeout(timer);
     }
   });
 
@@ -738,7 +894,35 @@ async function startServer() {
     const ASTROLOGY_REGEX =
       /\b(horoscope|rashifal|zodiac|astrolog\w*|transits?|mercury retrograde|moon phase|full moon|new moon|tarot|aries|taurus|gemini|cancer|leo|virgo|libra|scorpio|sagittarius|capricorn|aquarius|pisces|sun sign|moon sign|rising sign|natal chart|birth chart)\b/i;
 
-    const latestUserMsg = [...messages].reverse().find((m) => m.role === "user")?.text ?? "";
+    const isCasualGreetingOrUtility = (text: string): boolean => {
+      const normalized = text.toLowerCase().trim();
+      if (!normalized) return true;
+      if (
+        /^(?:hi+|hello+|hey+|hii+|namaste|yo|sup|good\s+(?:morning|afternoon|evening|night)|thanks|thank\s+you|thx|ok|okay|cool|nice|great|awesome|bye|goodbye|see\s+you|how\s+are\s+you|who\s+are\s+you|what\s+can\s+you\s+do|help)[!.?\s]*$/i.test(
+          normalized
+        )
+      ) {
+        return true;
+      }
+      if (/^[\d\s+\-*/().%=^]+$/.test(normalized)) {
+        return true;
+      }
+      if (
+        /^(?:write|draft|compose|rewrite|rephrase|proofread|translate|summarize|fix\s+(?:my|this)|debug\s+this|refactor\s+this|explain\s+this\s+code|poem\s+about|story\s+about)\b/i.test(
+          normalized
+        ) &&
+        !/\b(latest|current|today|202\d|news|price|weather|score|search|real-time|live)\b/i.test(
+          normalized
+        )
+      ) {
+        return true;
+      }
+      return false;
+    };
+
+    const latestUserEntry = [...messages].reverse().find((m) => m.role === "user");
+    const latestUserMsg = latestUserEntry?.text ?? "";
+    const hasAttachments = Boolean(latestUserEntry?.attachments?.length);
     const recentUserText = messages
       .filter((m) => m.role === "user")
       .slice(-2)
@@ -748,7 +932,8 @@ async function startServer() {
     const autoSearch =
       !isPureClockQuery(latestUserMsg) &&
       (LIVE_INFO_REGEX.test(latestUserMsg) ||
-        (latestUserMsg.trim().length <= 40 && LIVE_INFO_REGEX.test(recentUserText)));
+        (latestUserMsg.trim().length <= 40 && LIVE_INFO_REGEX.test(recentUserText)) ||
+        (!hasAttachments && !isCasualGreetingOrUtility(latestUserMsg)));
 
     const isAstrologyQuery =
       ASTROLOGY_REGEX.test(latestUserMsg) ||
@@ -777,7 +962,7 @@ async function startServer() {
 
     let freeRealtimeResult: RealtimeDataResult = { hasData: false, contextText: "", sources: [] };
     if (enableSearch) {
-      writeEvent({ type: "status", status: "Accessing free real-time web data..." });
+      writeEvent({ type: "status", status: "Searching the web & live data..." });
       try {
         freeRealtimeResult = await getFreeRealtimeData(latestUserMsg || recentUserText);
         if (freeRealtimeResult.sources.length > 0) {
@@ -814,6 +999,7 @@ async function startServer() {
         `Current user date and time: ${safeLocalDateTime} (Timezone: ${safeTimeZone}).`,
         "Always use this exact current date, day of week, time, and timezone when answering questions about today, tomorrow, yesterday, the current time, or the current year. Never say you do not have access to a live clock or tell the user to check their device settings for the date or time.",
         searchGuidance,
+        "You automatically search the web and can help with anything the user types—facts, live information, recommendations, tutorials, math, coding, travel, emails, and everyday tasks. Always provide a direct, useful, complete answer. Cite helpful web URLs as Markdown links when relevant.",
         "Respond clearly using clean Markdown formatting when helpful (concise headings, bullet points, tables, and fenced code blocks with language identifiers).",
         customInstruction ? `Active Assistant Persona Instructions:\n${customInstruction}` : "",
       ]
@@ -1085,9 +1271,18 @@ async function startServer() {
     }
 
     if (!succeeded && !closed) {
-      const formatted = formatErrorMessage(lastError);
-      writeEvent({ type: "error", error: formatted.message });
-      res.end();
+      if (freeRealtimeResult.hasData && freeRealtimeResult.fallbackMarkdown) {
+        if (freeRealtimeResult.sources.length > 0) {
+          writeEvent({ type: "sources", sources: freeRealtimeResult.sources });
+        }
+        writeEvent({ type: "delta", text: freeRealtimeResult.fallbackMarkdown });
+        writeEvent({ type: "done" });
+        res.end();
+      } else {
+        const formatted = formatErrorMessage(lastError);
+        writeEvent({ type: "error", error: formatted.message });
+        res.end();
+      }
     }
   });
 

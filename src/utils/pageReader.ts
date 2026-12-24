@@ -86,7 +86,7 @@ function isPrivateOrReservedIP(rawIp: string): boolean {
   return true;
 }
 
-async function validatePublicUrl(rawUrl: string): Promise<URL> {
+export async function validatePublicUrl(rawUrl: string): Promise<URL> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl.trim());
