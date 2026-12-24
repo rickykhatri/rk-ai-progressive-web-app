@@ -50,6 +50,12 @@ import { RkLogo } from "./RkLogo";
 
 import { detectBookingIntent, type BookingPrefill } from "../data/bookingData";
 import { buildMailtoHref } from "../utils/emailHelper";
+import {
+  exportMarkdownToCsv,
+  exportMarkdownToExcel,
+  exportWordDocument,
+  extractTablesFromMarkdown,
+} from "../utils/fileGenerator";
 import { exportMessageToPDF, exportThreadToPDF } from "../utils/pdfGenerator";
 import { consumeIncomingShare } from "../utils/shareTarget";
 
@@ -80,6 +86,10 @@ interface ChatViewportProps {
   onEditMessage?: (messageId: string, newText: string) => void;
   onExportCurrent: () => void;
   onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
+  onOpenFiles?: (
+    tab?: "create" | "read",
+    format?: "xlsx" | "csv" | "docx" | "pdf" | "custom"
+  ) => void;
   onOpenGoogleSearch?: (initialQuery?: string) => void;
   onOpenEventsAlarms?: (tab?: "alarms" | "events") => void;
   onOpenBooking?: (prefill?: BookingPrefill) => void;
@@ -93,18 +103,43 @@ interface ChatViewportProps {
   onSelectMediaIndex?: (messageId: string, index: number) => void;
 }
 
-const PARSED_DOC_EXTENSIONS = new Set([
-  "pdf",
-  "xlsx",
-  "xls",
-  "xlsm",
-  "xlsb",
-  "ods",
-  "csv",
-  "tsv",
-  "docx",
-  "doc",
-  "rtf",
+const PLAIN_TEXT_EXTENSIONS = new Set([
+  "txt",
+  "md",
+  "markdown",
+  "yaml",
+  "yml",
+  "ini",
+  "env",
+  "log",
+  "ts",
+  "tsx",
+  "js",
+  "jsx",
+  "mjs",
+  "cjs",
+  "py",
+  "html",
+  "htm",
+  "css",
+  "scss",
+  "sql",
+  "xml",
+  "svg",
+  "sh",
+  "bash",
+  "bat",
+  "ps1",
+  "java",
+  "c",
+  "cpp",
+  "h",
+  "go",
+  "rs",
+  "php",
+  "rb",
+  "ics",
+  "vcf",
 ]);
 
 function formatBytes(bytes: number): string {
@@ -160,16 +195,12 @@ async function readFileAsAttachment(
 
     const ext = (file.name.split(".").pop() || "").toLowerCase();
     const mime = (file.type || "").toLowerCase();
-    const isRichDoc =
-      PARSED_DOC_EXTENSIONS.has(ext) ||
-      mime === "application/pdf" ||
-      mime.includes("spreadsheet") ||
-      mime.includes("excel") ||
-      mime.includes("wordprocessingml") ||
-      mime === "application/msword" ||
-      mime === "application/rtf";
+    const isPlainTextCode =
+      (PLAIN_TEXT_EXTENSIONS.has(ext) ||
+        (mime.startsWith("text/") && mime !== "text/csv" && mime !== "text/tab-separated-values")) &&
+      file.size < 2 * 1024 * 1024;
 
-    if (isRichDoc) {
+    if (!isPlainTextCode) {
       const dataUrl = await readAsDataUrl(file);
       const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
       const res = await fetch("/api/parse-file", {
@@ -253,6 +284,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   onEditMessage,
   onExportCurrent,
   onOpenStudio,
+  onOpenFiles,
   onOpenGoogleSearch,
   onOpenEventsAlarms,
   onOpenBooking,
@@ -274,6 +306,10 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const [copiedEmailId, setCopiedEmailId] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [downloadedPdfId, setDownloadedPdfId] = useState<string | null>(null);
+  const [downloadedFileBadge, setDownloadedFileBadge] = useState<{
+    id: string;
+    label: string;
+  } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isReadingFiles, setIsReadingFiles] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -326,7 +362,32 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const handleDownloadMessagePDF = (msg: ChatMessage) => {
     exportMessageToPDF(msg, thread?.title || "Rk Ai Response");
     setDownloadedPdfId(msg.id);
+    setDownloadedFileBadge({ id: msg.id, label: "Downloaded .pdf" });
     setTimeout(() => setDownloadedPdfId(null), 2200);
+    setTimeout(() => setDownloadedFileBadge(null), 2400);
+  };
+
+  const handleDownloadMessageExcel = (msg: ChatMessage) => {
+    exportMarkdownToExcel(msg.text, thread?.title || "rk_ai_sheet");
+    setDownloadedFileBadge({ id: msg.id, label: "Downloaded .xlsx" });
+    setTimeout(() => setDownloadedFileBadge(null), 2400);
+  };
+
+  const handleDownloadMessageCsv = (msg: ChatMessage) => {
+    exportMarkdownToCsv(msg.text, thread?.title || "rk_ai_data");
+    setDownloadedFileBadge({ id: msg.id, label: "Downloaded .csv" });
+    setTimeout(() => setDownloadedFileBadge(null), 2400);
+  };
+
+  const handleDownloadMessageWord = async (msg: ChatMessage) => {
+    await exportWordDocument({
+      title: thread?.title || "Rk Ai Document",
+      subtitle: "Created Free with Rk Ai",
+      content: msg.text,
+      filename: thread?.title || "rk_ai_document",
+    });
+    setDownloadedFileBadge({ id: msg.id, label: "Downloaded .docx" });
+    setTimeout(() => setDownloadedFileBadge(null), 2400);
   };
 
   const handleDownloadThreadPDF = () => {
@@ -730,7 +791,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   Open Studio &rarr;
                 </button>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -740,7 +801,18 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     <FileSearch className="w-4 h-4" />
                   </div>
                   <span className="text-xs font-semibold text-ink-strong">Read File</span>
-                  <span className="text-[11px] text-ink-muted leading-tight">PDF, Excel, Word</span>
+                  <span className="text-[11px] text-ink-muted leading-tight">Any File Type</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenFiles?.("create", "xlsx")}
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-3 text-center hover:border-accent-line hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer"
+                >
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-500">
+                    <FileSpreadsheet className="w-4 h-4" />
+                  </div>
+                  <span className="text-xs font-semibold text-ink-strong">Excel &amp; Word</span>
+                  <span className="text-[11px] text-ink-muted leading-tight">XLSX, CSV, DOCX</span>
                 </button>
                 <button
                   type="button"
@@ -767,7 +839,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenStudio?.("pdf")}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-3 text-center hover:border-accent-line hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer"
+                  className="col-span-2 sm:col-span-1 flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-3 text-center hover:border-accent-line hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer"
                 >
                   <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
                     <FileText className="w-4 h-4" />
@@ -966,22 +1038,82 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     ) : msg.text ? (
                       <>
                         <MarkdownRenderer content={msg.text} />
-                        {msg.text.length > 200 && !(isGenerating && isLastAssistant) && (
-                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-raised/40 px-3 py-2 text-xs">
-                            <div className="flex items-center gap-2 text-ink-strong">
-                              <FileText className="w-4 h-4 text-accent-text shrink-0" />
-                              <span className="font-medium">Ready to download or print as PDF</span>
+                        {!(isGenerating && isLastAssistant) && (() => {
+                          const hasTables = extractTablesFromMarkdown(msg.text).length > 0;
+                          const promptLower = (prevUserMsg?.text || "").toLowerCase();
+                          const askedFile =
+                            /\b(excel|xlsx|spreadsheet|csv|word|docx|doc|pdf|document|sheet|report|invoice|resume|letter|file)\b/.test(
+                              promptLower
+                            );
+                          const showExportBar =
+                            hasTables || askedFile || msg.text.length > 200;
+                          if (!showExportBar) return null;
+
+                          const showExcelCsv =
+                            hasTables ||
+                            /\b(excel|xlsx|spreadsheet|csv|sheet|table)\b/.test(promptLower);
+                          const isBadgeForMsg = downloadedFileBadge?.id === msg.id;
+
+                          return (
+                            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-raised/40 px-3 py-2 text-xs">
+                              <div className="flex items-center gap-2 text-ink-strong">
+                                {isBadgeForMsg ? (
+                                  <>
+                                    <Check className="w-4 h-4 text-emerald-500 shrink-0" />
+                                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                                      {downloadedFileBadge.label}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <FileSpreadsheet className="w-4 h-4 text-accent-text shrink-0" />
+                                    <span className="font-medium">
+                                      Download free as file
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {showExcelCsv && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDownloadMessageExcel(msg)}
+                                      className="inline-flex items-center gap-1.5 rounded-lg bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:border-accent-line hover:text-emerald-600 dark:hover:text-emerald-400 border border-line transition cursor-pointer shadow-2xs"
+                                    >
+                                      <Download className="w-3.5 h-3.5 text-emerald-500" />
+                                      <span>Excel (.xlsx)</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDownloadMessageCsv(msg)}
+                                      className="inline-flex items-center gap-1.5 rounded-lg bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:border-accent-line hover:text-emerald-600 dark:hover:text-emerald-400 border border-line transition cursor-pointer shadow-2xs"
+                                    >
+                                      <Download className="w-3.5 h-3.5 text-emerald-500" />
+                                      <span>CSV (.csv)</span>
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDownloadMessageWord(msg)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:border-accent-line hover:text-accent-text border border-line transition cursor-pointer shadow-2xs"
+                                >
+                                  <Download className="w-3.5 h-3.5 text-accent-text" />
+                                  <span>Word (.docx)</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownloadMessagePDF(msg)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:border-accent-line hover:text-accent-text border border-line transition cursor-pointer shadow-2xs"
+                                >
+                                  <Download className="w-3.5 h-3.5 text-accent-text" />
+                                  <span>PDF</span>
+                                </button>
+                              </div>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleDownloadMessagePDF(msg)}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:border-accent-line hover:text-accent-text border border-line transition cursor-pointer shadow-2xs"
-                            >
-                              <Download className="w-3.5 h-3.5" />
-                              <span>Save PDF</span>
-                            </button>
-                          </div>
-                        )}
+                          );
+                        })()}
                       </>
                     ) : isGenerating && isLastAssistant ? (
                       <div className="flex items-center gap-2 py-2 text-sm text-ink-muted">
@@ -1400,7 +1532,6 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 ref={fileInputRef}
                 type="file"
                 multiple
-                accept="image/*,.pdf,.xlsx,.xls,.xlsm,.xlsb,.ods,.csv,.tsv,.docx,.doc,.rtf,.txt,.md,.json,.xml,.yaml,.yml,.log,.ts,.tsx,.js,.jsx,.py,.html,.css,.sql"
                 onChange={(e) => {
                   handleFiles(e.target.files);
                   e.target.value = "";
@@ -1410,12 +1541,23 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                title="Upload PDF, Excel, Word, Image, or Text file to read & explain"
-                aria-label="Upload PDF, Excel, Word, Image, or Text file"
+                title="Upload any file (Excel, Word, CSV, PDF, PPTX, ZIP, Image, Code) to read & explain"
+                aria-label="Upload any file to read and explain"
                 className="min-h-[38px] px-2.5 flex items-center justify-center gap-1.5 rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Paperclip className="w-4 h-4 shrink-0" />
                 <span className="hidden sm:inline text-xs font-medium">File</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenFiles?.("create", "xlsx")}
+                title="Create, read & download Excel, Word, CSV, PDF & all files free"
+                aria-label="Open Files and Docs Studio"
+                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span>Files</span>
               </button>
 
               <button

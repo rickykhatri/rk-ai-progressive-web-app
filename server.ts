@@ -5,6 +5,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI } from "@google/genai";
 import { getFreeRealtimeData, type RealtimeDataResult } from "./src/utils/freeRealtimeData.ts";
+import { runGlobalSocialLookup } from "./src/utils/globalSocialLookup.ts";
 import { parseUploadedFile } from "./src/utils/fileParser.ts";
 import { callMcpTool, getMcpStatus, type McpToolDefinition } from "./src/utils/mcpClient.ts";
 import { fetchGoogleSuggestions, runBrowserStyleSearch } from "./src/utils/webSearchEngine.ts";
@@ -254,6 +255,23 @@ async function startServer() {
     } catch (err) {
       res.status(500).json({
         error: err instanceof Error ? err.message : "Failed to complete web search.",
+      });
+    }
+  });
+
+  app.get("/api/social-search", async (req: Request, res: Response) => {
+    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+    if (!q || q.length > 300) {
+      res.status(400).json({ error: "A valid search query or URL is required.", profiles: [] });
+      return;
+    }
+    try {
+      const data = await runGlobalSocialLookup(q, { comprehensive: true });
+      res.json(data);
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : "Failed to search global social networks.",
+        profiles: [],
       });
     }
   });
@@ -1246,7 +1264,7 @@ async function startServer() {
     };
 
     const LIVE_INFO_REGEX =
-      /\b(horoscope|rashifal|zodiac|astrolog\w*|transits?|mercury retrograde|moon phase|full moon|new moon|panchang|muhurat|tithi|tarot|weather|temperature|forecast|rain|aqi|news|headlines?|latest|breaking|trending|score|cricket|football|ipl|fifa|match|winner|standings|election|stock|share price|bitcoin|crypto|btc|eth|gold price|silver price|exchange rate|usd to|inr to|today'?s|tonight|right now|this week|this month|currently|movies? in theaters?|release date|holiday|festival|who won|current (president|pm|prime minister|ceo))\b/i;
+      /\b(horoscope|rashifal|zodiac|astrolog\w*|transits?|mercury retrograde|moon phase|full moon|new moon|panchang|muhurat|tithi|tarot|weather|temperature|forecast|rain|aqi|news|headlines?|latest|breaking|trending|score|cricket|football|ipl|fifa|match|winner|standings|election|stock|share price|bitcoin|crypto|btc|eth|gold price|silver price|exchange rate|usd to|inr to|today'?s|tonight|right now|this week|this month|currently|movies? in theaters?|release date|holiday|festival|who won|current (president|pm|prime minister|ceo)|facebook|twitter|x\.com|linkedin|instagram|tiktok|threads|reddit|github|quora|pinterest|youtube|social\s*(?:media|profile|network|account|platform)|global\s*network|profile|followers)\b|https?:\/\/|@[a-z0-9._-]{2,35}/i;
 
     const ASTROLOGY_REGEX =
       /\b(horoscope|rashifal|zodiac|astrolog\w*|transits?|mercury retrograde|moon phase|full moon|new moon|tarot|aries|taurus|gemini|cancer|leo|virgo|libra|scorpio|sagittarius|capricorn|aquarius|pisces|sun sign|moon sign|rising sign|natal chart|birth chart)\b/i;
@@ -1265,7 +1283,7 @@ async function startServer() {
         return true;
       }
       if (
-        /^(?:write|draft|compose|rewrite|rephrase|proofread|translate|summarize|fix\s+(?:my|this)|debug\s+this|refactor\s+this|explain\s+this\s+code|poem\s+about|story\s+about)\b/i.test(
+        /^(?:write|draft|compose|create|make|generate|build|prepare|rewrite|rephrase|proofread|translate|summarize|fix\s+(?:my|this)|debug\s+this|refactor\s+this|explain\s+this\s+code|poem\s+about|story\s+about)\b/i.test(
           normalized
         ) &&
         !/\b(latest|current|today|202\d|news|price|weather|score|search|real-time|live)\b/i.test(
@@ -1356,7 +1374,8 @@ async function startServer() {
         `Current user date and time: ${safeLocalDateTime} (Timezone: ${safeTimeZone}).`,
         "Always use this exact current date, day of week, time, and timezone when answering questions about today, tomorrow, yesterday, the current time, or the current year. Never say you do not have access to a live clock or tell the user to check their device settings for the date or time.",
         searchGuidance,
-        "You automatically search the web and can help with anything the user types—facts, live information, recommendations, tutorials, math, coding, travel, emails, and everyday tasks. Always provide a direct, useful, complete answer. Cite helpful web URLs as Markdown links when relevant.",
+        "You automatically search the global web and public social networks (Facebook, X/Twitter, LinkedIn, Instagram, YouTube, Reddit, GitHub, TikTok, Threads, Wikipedia, DuckDuckGo) and can help with anything the user types—profiles, companies, public figures, links, facts, live information, recommendations, tutorials, math, coding, travel, emails, and everyday tasks. When presenting social/global profile details, organize findings clearly by platform with verified public links, bios, and handles from the search context; if a platform hides private or login-gated details, honestly note what is restricted while presenting all verified public details found.",
+        "File Creation & Downloads: Rk Ai has built-in free file export buttons right below every message (Excel .xlsx, CSV .csv, Word .docx, PDF .pdf, and per-code-block .ext downloads). Whenever the user asks you to create an Excel sheet, CSV, Word document, PDF, JSON, HTML, script, or any file: NEVER say you cannot generate downloadable files. Instead: (1) For Excel or CSV, output a clean Markdown table (| Header | ... |) with complete realistic rows; (2) For Word or PDF documents, output a cleanly structured document with # headings, bullets, and tables; (3) For JSON, HTML, XML, SQL, Python, YAML, or other files, output the complete file inside a fenced code block with its language tag (e.g. ```json, ```html, ```python, ```csv). Mention briefly that they can click the download buttons right below your reply.",
         "Respond clearly using clean Markdown formatting when helpful (concise headings, bullet points, tables, and fenced code blocks with language identifiers).",
         customInstruction ? `Active Assistant Persona Instructions:\n${customInstruction}` : "",
       ]

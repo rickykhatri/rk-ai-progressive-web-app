@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Download } from "lucide-react";
 import { sanitizeHttpUrl, useInAppBrowser } from "./InAppBrowserModal";
+import { exportCustomTextFile, getCodeBlockExtension } from "../utils/fileGenerator";
 
 interface CodeBlockProps {
   language?: string;
@@ -11,6 +12,9 @@ interface CodeBlockProps {
 
 const CodeBlock: React.FC<CodeBlockProps> = ({ language, value }) => {
   const [copied, setCopied] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
+
+  const ext = getCodeBlockExtension(language);
 
   const handleCopy = async () => {
     try {
@@ -22,27 +26,53 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ language, value }) => {
     }
   };
 
+  const handleDownload = () => {
+    exportCustomTextFile(`rk-ai-${ext}.${ext}`, value);
+    setDownloaded(true);
+    setTimeout(() => setDownloaded(false), 1800);
+  };
+
   return (
     <div className="my-3 overflow-hidden rounded-xl border border-line bg-code-bg text-slate-100">
       <div className="flex items-center justify-between border-b border-line bg-code-header px-3.5 py-2 text-xs text-slate-300">
         <span className="font-mono">{language || "code"}</span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-slate-200 hover:bg-white/10 hover:text-white transition cursor-pointer"
-        >
-          {copied ? (
-            <>
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy className="w-3.5 h-3.5" />
-              <span>Copy</span>
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleDownload}
+            title={`Download as .${ext}`}
+            className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-slate-200 hover:bg-white/10 hover:text-white transition cursor-pointer"
+          >
+            {downloaded ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Saved .{ext}</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-3.5 h-3.5" />
+                <span>.{ext}</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-slate-200 hover:bg-white/10 hover:text-white transition cursor-pointer"
+          >
+            {copied ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
       <pre className="overflow-x-auto p-3.5 text-[14px] leading-relaxed font-mono">
         <code>{value}</code>

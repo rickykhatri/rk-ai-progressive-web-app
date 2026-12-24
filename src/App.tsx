@@ -12,6 +12,11 @@ import { BookingModal } from "./components/BookingModal";
 import { GoogleSearchModal } from "./components/GoogleSearchModal";
 import { InAppBrowserProvider } from "./components/InAppBrowserModal";
 import type { BookingPrefill } from "./data/bookingData";
+import {
+  FileWorkspaceModal,
+  type CreateFormat,
+  type FileWorkspaceTab,
+} from "./components/FileWorkspaceModal";
 import { MediaStudioModal } from "./components/MediaStudioModal";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { SettingsModal } from "./components/SettingsModal";
@@ -119,6 +124,9 @@ export default function App() {
   const [bookingPrefill, setBookingPrefill] = useState<BookingPrefill | null>(null);
   const [ringingAlarm, setRingingAlarm] = useState<AlarmItem | null>(null);
   const [studioTab, setStudioTab] = useState<"image" | "video" | "pdf">("image");
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [filesTab, setFilesTab] = useState<FileWorkspaceTab>("create");
+  const [filesFormat, setFilesFormat] = useState<CreateFormat>("xlsx");
   const [isGenerating, setIsGenerating] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string>("Generating...");
 
@@ -393,6 +401,15 @@ export default function App() {
     setStudioTab(tab);
     setStudioOpen(true);
   }, []);
+
+  const handleOpenFiles = useCallback(
+    (tab: FileWorkspaceTab = "create", format: CreateFormat = "xlsx") => {
+      setFilesTab(tab);
+      setFilesFormat(format);
+      setFilesOpen(true);
+    },
+    []
+  );
 
   const streamAssistantReply = useCallback(
     async (
@@ -1454,6 +1471,7 @@ export default function App() {
         onOpenAssistants={() => setAssistantsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenStudio={handleOpenStudio}
+        onOpenFiles={handleOpenFiles}
         onOpenGoogleSearch={() => {
           setGoogleSearchQuery("");
           setGoogleSearchOpen(true);
@@ -1496,6 +1514,7 @@ export default function App() {
           if (activeThread) handleExportThread(activeThread.id);
         }}
         onOpenStudio={handleOpenStudio}
+        onOpenFiles={handleOpenFiles}
         onOpenGoogleSearch={(initialQuery) => {
           setGoogleSearchQuery(initialQuery || "");
           setGoogleSearchOpen(true);
@@ -1578,6 +1597,15 @@ export default function App() {
         onClose={() => setStudioOpen(false)}
         activeThread={activeThread}
         initialTab={studioTab}
+      />
+
+      <FileWorkspaceModal
+        isOpen={filesOpen}
+        onClose={() => setFilesOpen(false)}
+        initialTab={filesTab}
+        initialFormat={filesFormat}
+        activeThread={activeThread}
+        onAttachAndExplain={(prompt, atts) => handleSendMessage(prompt, atts)}
       />
 
       <GoogleSearchModal

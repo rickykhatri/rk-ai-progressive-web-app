@@ -1,3 +1,9 @@
+import {
+  extractEntityFromSocialQuery,
+  isSocialOrGlobalEntityQuery,
+  runGlobalSocialLookup,
+} from "./globalSocialLookup.ts";
+
 export interface RealtimeSource {
   title: string;
   url: string;
@@ -55,7 +61,15 @@ async function fetchWebResults(
       const url = linkMatch ? cleanHtml(linkMatch[1]) : "";
       const snippet = descMatch ? cleanHtml(descMatch[1]) : "";
 
-      if (!title || !url || !url.startsWith("http") || seen.has(url)) continue;
+      if (
+        !title ||
+        !url ||
+        !url.startsWith("http") ||
+        seen.has(url) ||
+        /translate\.google\.|bing\.com\/search/i.test(url)
+      ) {
+        continue;
+      }
       seen.add(url);
 
       lines.push(`• ${title}: ${snippet || title} (${url})`);
@@ -352,10 +366,21 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
     );
   }
 
+  const runSocial = isSocialOrGlobalEntityQuery(trimmed);
+
   // 4. General Web Search (Bing RSS) so ANY factual, product, place, or how-to question gets live web results
-  const cleanedSearchQuery = trimmed
-    .replace(/^(?:please\s+|can\s+you\s+|could\s+you\s+)?(?:search\s+(?:the\s+web\s+)?(?:for\s+|about\s+)?|google\s+|look\s+up\s+|find\s+out\s+about\s+)/i, "")
-    .trim() || trimmed;
+  const rawCleanedQuery =
+    trimmed
+      .replace(/^(?:please\s+|can\s+you\s+|could\s+you\s+)?(?:search\s+(?:the\s+web\s+)?(?:for\s+|about\s+)?|google\s+|look\s+up\s+|find\s+out\s+about\s+)/i, "")
+      .trim() || trimmed;
+  const cleanedSearchQuery = runSocial
+    ? extractEntityFromSocialQuery(trimmed) || rawCleanedQuery
+    : rawCleanedQuery;
+
+  const webSources: RealtimeSource[] = [];
+  const newsSources: RealtimeSource[] = [];
+  const wikiSources: RealtimeSource[] = [];
+  const socialSources: RealtimeSource[] = [];
 
   tasks.push(
     fetchWebResults(cleanedSearchQuery).then(({ lines, sources, items }) => {
@@ -368,7 +393,7 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
         fallbackSections.push(`### Web Results\n${mdList}`);
       }
       if (sources.length > 0) {
-        allSources.push(...sources);
+        webSources.push(...sources);
       }
     })
   );
@@ -381,7 +406,7 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
         fallbackSections.push(`### Recent News\n${lines.slice(0, 4).map((l) => l.replace(/^• /, "- ")).join("\n")}`);
       }
       if (sources.length > 0) {
-        allSources.push(...sources);
+        newsSources.push(...sources);
       }
     })
   );
@@ -401,18 +426,46 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
           fallbackSections.push(`### Reference Summary\n${lines.map((l) => l.replace(/^• /, "- ")).join("\n")}`);
         }
         if (sources.length > 0) {
-          allSources.push(...sources);
+          wikiSources.push(...sources);
         }
       })
     );
   }
 
+  // 7. Global Social Networks & Cross-Platform Profile Lookup (Facebook, X/Twitter, LinkedIn, Instagram, YouTube, GitHub, TikTok, Threads, Bluesky, Mastodon, DuckDuckGo)
+  tasks.push(
+    runGlobalSocialLookup(trimmed, { comprehensive: runSocial }).then((social) => {
+      if (social.contextLines.length > 0) {
+        contextParts.push(...social.contextLines);
+      }
+      if (social.profiles.length > 0) {
+        const mdProfiles = social.profiles
+          .slice(0, 8)
+          .map(
+            (p) =>
+              `- **${p.platform}**${p.handle ? ` (${p.handle})` : ""}: **[${p.title}](${p.url})** — ${p.snippet}`
+          )
+          .join("\n");
+        fallbackSections.push(`### Global Social & Web Profiles\n${mdProfiles}`);
+      } else if (social.instantFact) {
+        fallbackSections.push(`### Overview\n${social.instantFact}`);
+      }
+      if (social.sources.length > 0) {
+        socialSources.push(...social.sources);
+      }
+    })
+  );
+
   await Promise.allSettled(tasks);
+
+  const orderedSources = runSocial
+    ? [...allSources, ...socialSources, ...wikiSources, ...newsSources, ...webSources]
+    : [...allSources, ...webSources, ...newsSources, ...wikiSources, ...socialSources];
 
   // Deduplicate sources by URL
   const uniqueSources: RealtimeSource[] = [];
   const seenUrls = new Set<string>();
-  for (const s of allSources) {
+  for (const s of orderedSources) {
     if (!seenUrls.has(s.url)) {
       seenUrls.add(s.url);
       try {
@@ -429,21 +482,21 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
 
   const nowIso = new Date().toISOString();
   const contextText = [
-    `=== VERIFIED FREE REAL-TIME WEB DATA (Live Snapshot: ${nowIso}) ===`,
+    `=== VERIFIED FREE REAL-TIME WEB & GLOBAL SOCIAL DATA (Live Snapshot: ${nowIso}) ===`,
     ...contextParts,
-    "Use the verified live web, news, encyclopedia, weather, crypto, or forex data above to directly and accurately answer the user's question without apologizing or refusing.",
+    "Use the verified live web, social network profiles (Facebook, X/Twitter, LinkedIn, Instagram, YouTube, Reddit, GitHub, TikTok), news, encyclopedia, weather, crypto, or forex data above to directly and accurately answer the user's question without apologizing or refusing.",
     "==================================================================",
   ].join("\n\n");
 
   const fallbackMarkdown =
     fallbackSections.length > 0
-      ? `Here are the latest results I found for **${cleanedSearchQuery}**:\n\n${fallbackSections.join("\n\n")}`
+      ? `Here are the latest details I fetched across the global web and social platforms for **${cleanedSearchQuery}**:\n\n${fallbackSections.join("\n\n")}`
       : undefined;
 
   return {
     hasData: true,
     contextText,
-    sources: uniqueSources.slice(0, 8),
+    sources: uniqueSources.slice(0, 12),
     fallbackMarkdown,
   };
 }

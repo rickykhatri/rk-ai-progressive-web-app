@@ -3,6 +3,7 @@ import {
   AlarmClock,
   Check,
   Download,
+  FileSpreadsheet,
   FileText,
   Globe,
   Pencil,
@@ -36,6 +37,10 @@ interface SidebarProps {
   onOpenAssistants: () => void;
   onOpenSettings: () => void;
   onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
+  onOpenFiles?: (
+    tab?: "create" | "read",
+    format?: "xlsx" | "csv" | "docx" | "pdf" | "custom"
+  ) => void;
   onOpenGoogleSearch?: () => void;
   onOpenEventsAlarms?: (tab?: "alarms" | "events") => void;
   onOpenBooking?: (tab?: "railways" | "bus" | "flights" | "hotels") => void;
@@ -68,6 +73,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenAssistants,
   onOpenSettings,
   onOpenStudio,
+  onOpenFiles,
   onOpenGoogleSearch,
   onOpenEventsAlarms,
   onOpenBooking,
@@ -328,15 +334,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={() => {
-                onOpenBooking?.();
+                onOpenFiles?.("create", "xlsx");
                 onClose();
               }}
               className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 text-xs font-semibold text-ink-strong hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
             >
-              <Ticket className="w-3.5 h-3.5 text-accent-text shrink-0" />
-              <span>Booking</span>
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <span>Files &amp; Docs</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              onOpenBooking?.();
+              onClose();
+            }}
+            className="flex w-full min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 text-xs font-semibold text-ink-strong hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
+          >
+            <Ticket className="w-3.5 h-3.5 text-accent-text shrink-0" />
+            <span>Booking (Train, Bus, Flight, Hotel)</span>
+          </button>
 
           <div className="grid grid-cols-2 gap-2">
             <button

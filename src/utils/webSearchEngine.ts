@@ -1,4 +1,8 @@
 import { getFreeRealtimeData } from "./freeRealtimeData.ts";
+import {
+  runGlobalSocialLookup,
+  type SocialPlatformResult,
+} from "./globalSocialLookup.ts";
 
 export interface WebSearchResult {
   title: string;
@@ -35,6 +39,7 @@ export interface KnowledgeCard {
 export interface BrowserSearchResponse {
   query: string;
   webResults: WebSearchResult[];
+  socialResults: SocialPlatformResult[];
   newsResults: NewsSearchResult[];
   imageResults: ImageSearchResult[];
   knowledgeCard: KnowledgeCard | null;
@@ -286,6 +291,7 @@ export async function runBrowserStyleSearch(query: string): Promise<BrowserSearc
     return {
       query: "",
       webResults: [],
+      socialResults: [],
       newsResults: [],
       imageResults: [],
       knowledgeCard: null,
@@ -294,9 +300,10 @@ export async function runBrowserStyleSearch(query: string): Promise<BrowserSearc
     };
   }
 
-  const [webResults, newsResults, imageResults, knowledgeCard, relatedQueries, liveData] =
+  const [webResults, socialLookup, newsResults, imageResults, knowledgeCard, relatedQueries, liveData] =
     await Promise.all([
       fetchBingWebResults(trimmed),
+      runGlobalSocialLookup(trimmed, { comprehensive: true }),
       fetchGoogleNewsResults(trimmed),
       fetchWikimediaImages(trimmed),
       fetchWikipediaSummaryCard(trimmed),
@@ -309,7 +316,7 @@ export async function runBrowserStyleSearch(query: string): Promise<BrowserSearc
   if (liveData.hasData) {
     const liveLines = liveData.contextText
       .split("\n")
-      .filter((l) => l.startsWith("[Live Weather") || l.startsWith("[Real-Time") || l.startsWith("• Bitcoin") || l.startsWith("• Ethereum"));
+      .filter((l) => l.startsWith("[Live Weather") || l.startsWith("[Real-Time") || l.startsWith("[Global Knowledge") || l.startsWith("• Bitcoin") || l.startsWith("• Ethereum"));
     if (liveLines.length > 0) {
       liveAnswerBox = liveLines.slice(0, 4).join("\n");
     }
@@ -332,6 +339,7 @@ export async function runBrowserStyleSearch(query: string): Promise<BrowserSearc
   return {
     query: trimmed,
     webResults: mergedWeb,
+    socialResults: socialLookup.profiles,
     newsResults,
     imageResults,
     knowledgeCard,

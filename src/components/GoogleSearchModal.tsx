@@ -11,6 +11,7 @@ import {
   Newspaper,
   Search,
   Sparkles,
+  Users,
   X,
 } from "lucide-react";
 import { useSpeechInput } from "../hooks/useSpeechInput";
@@ -24,7 +25,7 @@ interface GoogleSearchModalProps {
   initialQuery?: string;
 }
 
-type SearchTab = "all" | "news" | "images" | "ai";
+type SearchTab = "all" | "social" | "news" | "images" | "ai";
 
 export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
   isOpen,
@@ -404,11 +405,16 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
             </button>
           </form>
 
-          {/* Google Search Tabs: All | News | Images | AI Overview */}
+          {/* Google Search Tabs: All | Social | News | Images | AI Overview */}
           <div className="flex items-center gap-1 mt-3 overflow-x-auto no-scrollbar">
             {(
               [
                 { id: "all", label: "All", icon: <Search className="w-3.5 h-3.5" /> },
+                {
+                  id: "social",
+                  label: `Social${searchData?.socialResults?.length ? ` (${searchData.socialResults.length})` : ""}`,
+                  icon: <Users className="w-3.5 h-3.5" />,
+                },
                 {
                   id: "news",
                   label: `News${searchData?.newsResults.length ? ` (${searchData.newsResults.length})` : ""}`,
@@ -645,6 +651,64 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
             </div>
           )}
 
+          {/* SOCIAL & GLOBAL NETWORK TAB */}
+          {activeTab === "social" && searchData && (
+            <div className="space-y-3">
+              {searchData.socialResults && searchData.socialResults.length > 0 ? (
+                searchData.socialResults.map((item, idx) => (
+                  <article
+                    key={`${item.url}-${idx}`}
+                    className="rounded-xl border border-line bg-surface p-4 hover:border-accent-line transition"
+                  >
+                    <a
+                      href={item.url}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        openLink(item.url, item.title);
+                      }}
+                      className="group block cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="flex items-center gap-2 text-xs text-ink-muted min-w-0">
+                          <img
+                            src={item.faviconUrl}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-4 h-4 rounded-sm shrink-0 bg-surface-raised"
+                            loading="lazy"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).style.display = "none";
+                            }}
+                          />
+                          <span className="font-semibold text-ink-strong">
+                            {item.platform}
+                          </span>
+                          {item.handle && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="truncate text-accent-text">{item.handle}</span>
+                            </>
+                          )}
+                        </div>
+                        <ExternalLink className="w-3.5 h-3.5 text-ink-muted shrink-0" />
+                      </div>
+                      <h3 className="text-[15px] font-medium text-accent-text group-hover:underline leading-snug">
+                        {item.title}
+                      </h3>
+                    </a>
+                    <p className="mt-1.5 text-xs sm:text-[13px] text-ink-muted leading-relaxed line-clamp-3">
+                      {item.snippet}
+                    </p>
+                  </article>
+                ))
+              ) : (
+                <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-ink-muted">
+                  No public social profiles matched &ldquo;{searchData.query}&rdquo;. Try searching a person, brand, company, or @handle.
+                </div>
+              )}
+            </div>
+          )}
+
           {/* NEWS TAB */}
           {activeTab === "news" && searchData && (
             <div className="space-y-3">
@@ -798,13 +862,18 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
             <div className="flex flex-col items-center justify-center py-14 text-center text-ink-muted">
               <Globe className="w-11 h-11 mb-3 opacity-35" />
               <p className="text-base font-semibold text-ink-strong">
-                Search the live web right inside Rk Ai
+                Search the global web &amp; social networks inside Rk Ai
               </p>
               <p className="text-xs mt-1.5 max-w-md">
-                Get instant Google-style web links, live autocomplete suggestions, breaking news, images, knowledge cards, and AI overviews.
+                Fetch details across Facebook, X/Twitter, LinkedIn, Instagram, YouTube, GitHub, Reddit, news, images, and knowledge cards.
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
-                {["Latest AI news today", "Weather in Mumbai", "Bitcoin price today", "Top JS frameworks 2026"].map(
+                {[
+                  "Satya Nadella LinkedIn & X",
+                  "Latest AI news today",
+                  "Cristiano Ronaldo Instagram & Facebook",
+                  "Bitcoin price today",
+                ].map(
                   (sample) => (
                     <button
                       key={sample}
