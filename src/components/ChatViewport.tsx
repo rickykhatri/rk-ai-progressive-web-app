@@ -26,6 +26,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Share2,
   Sparkles,
   Square,
   Ticket,
@@ -58,6 +59,7 @@ import {
 } from "../utils/fileGenerator";
 import { exportMessageToPDF, exportThreadToPDF } from "../utils/pdfGenerator";
 import { consumeIncomingShare } from "../utils/shareTarget";
+import type { SharePayload } from "../utils/shareHelper";
 
 interface ChatViewportProps {
   thread: ChatThread | null;
@@ -85,6 +87,7 @@ interface ChatViewportProps {
   onRegenerateLast: () => void;
   onEditMessage?: (messageId: string, newText: string) => void;
   onExportCurrent: () => void;
+  onShare?: (payload: SharePayload) => void;
   onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
   onOpenFiles?: (
     tab?: "create" | "read",
@@ -283,6 +286,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   onRegenerateLast,
   onEditMessage,
   onExportCurrent,
+  onShare,
   onOpenStudio,
   onOpenFiles,
   onOpenGoogleSearch,
@@ -689,6 +693,19 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           </div>
           {thread && messages.length > 0 ? (
             <div className="flex items-center gap-1.5">
+              {onShare && (
+                <button
+                  type="button"
+                  onClick={() => onShare({ kind: "thread", thread })}
+                  title="Share conversation to third-party apps or as file"
+                  aria-label="Share conversation"
+                  className="min-h-[40px] px-3 flex items-center justify-center gap-1.5 rounded-xl bg-accent text-xs font-semibold text-white hover:bg-accent-hover active:scale-[0.98] transition cursor-pointer whitespace-nowrap shadow-2xs"
+                >
+                  <Share2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Share</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={handleDownloadThreadPDF}
@@ -1037,7 +1054,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                       </div>
                     ) : msg.text ? (
                       <>
-                        <MarkdownRenderer content={msg.text} />
+                        <MarkdownRenderer content={msg.text} onShare={onShare} />
                         {!(isGenerating && isLastAssistant) && (() => {
                           const hasTables = extractTablesFromMarkdown(msg.text).length > 0;
                           const promptLower = (prevUserMsg?.text || "").toLowerCase();
@@ -1110,6 +1127,22 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                                   <Download className="w-3.5 h-3.5 text-accent-text" />
                                   <span>PDF</span>
                                 </button>
+                                {onShare && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onShare({
+                                        kind: "message",
+                                        message: msg,
+                                        threadTitle: thread?.title || "Rk Ai Output",
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent-text hover:opacity-90 border border-accent-line transition cursor-pointer shadow-2xs"
+                                  >
+                                    <Share2 className="w-3.5 h-3.5" />
+                                    <span>Share</span>
+                                  </button>
+                                )}
                               </div>
                             </div>
                           );
@@ -1366,6 +1399,24 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                             </>
                           )}
                         </button>
+
+                        {onShare && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onShare({
+                                kind: "message",
+                                message: msg,
+                                threadTitle: thread?.title || "Rk Ai Output",
+                              })
+                            }
+                            title="Share this response to WhatsApp, Telegram, Gmail, LinkedIn, or as PDF/Word/Excel"
+                            className="min-h-[34px] flex items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-accent-text hover:bg-accent-soft transition cursor-pointer"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                            <span>Share</span>
+                          </button>
+                        )}
 
                         {isLastAssistant && (
                           <button

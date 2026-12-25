@@ -20,7 +20,9 @@ import {
 import { MediaStudioModal } from "./components/MediaStudioModal";
 import { OfflineIndicator } from "./components/OfflineIndicator";
 import { SettingsModal } from "./components/SettingsModal";
+import { ShareModal } from "./components/ShareModal";
 import { Sidebar } from "./components/Sidebar";
+import type { SharePayload } from "./utils/shareHelper";
 import { startAlarmRingtone, stopAlarmRingtone } from "./utils/alarmAudio";
 import {
   detectMusicIntent,
@@ -136,6 +138,7 @@ export default function App() {
   const [filesOpen, setFilesOpen] = useState(false);
   const [filesTab, setFilesTab] = useState<FileWorkspaceTab>("create");
   const [filesFormat, setFilesFormat] = useState<CreateFormat>("xlsx");
+  const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string>("Generating...");
 
@@ -1477,6 +1480,12 @@ export default function App() {
         }
         onExportThread={handleExportThread}
         onExportThreadPDF={handleExportThreadPDF}
+        onShareThread={(id) => {
+          const target = threads.find((t) => t.id === id);
+          if (target) {
+            setSharePayload({ kind: "thread", thread: target });
+          }
+        }}
         onOpenAssistants={() => setAssistantsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenStudio={handleOpenStudio}
@@ -1522,6 +1531,7 @@ export default function App() {
         onExportCurrent={() => {
           if (activeThread) handleExportThread(activeThread.id);
         }}
+        onShare={(payload) => setSharePayload(payload)}
         onOpenStudio={handleOpenStudio}
         onOpenFiles={handleOpenFiles}
         onOpenGoogleSearch={(initialQuery) => {
@@ -1606,6 +1616,7 @@ export default function App() {
         onClose={() => setStudioOpen(false)}
         activeThread={activeThread}
         initialTab={studioTab}
+        onShare={(payload) => setSharePayload(payload)}
       />
 
       <FileWorkspaceModal
@@ -1615,6 +1626,7 @@ export default function App() {
         initialFormat={filesFormat}
         activeThread={activeThread}
         onAttachAndExplain={(prompt, atts) => handleSendMessage(prompt, atts)}
+        onShare={(payload) => setSharePayload(payload)}
       />
 
       <GoogleSearchModal
@@ -1648,6 +1660,11 @@ export default function App() {
         alarm={ringingAlarm}
         onSnooze={handleSnoozeAlarm}
         onDismiss={handleDismissAlarm}
+      />
+
+      <ShareModal
+        payload={sharePayload}
+        onClose={() => setSharePayload(null)}
       />
       </div>
     </InAppBrowserProvider>

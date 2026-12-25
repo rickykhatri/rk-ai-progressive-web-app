@@ -47,6 +47,21 @@ export function triggerBlobDownload(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export function base64ToFile(
+  base64: string,
+  filename: string,
+  mimeType = "application/octet-stream"
+): File {
+  const cleanB64 = base64.includes(",") ? base64.split(",")[1] : base64;
+  const binary = atob(cleanB64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new File([bytes], filename, { type: mimeType || "application/octet-stream" });
+}
+
 function stripInlineMarkdown(text: string): string {
   return text
     .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
@@ -215,10 +230,10 @@ export function markdownOrTextToRows(markdown: string): string[][] {
   return [["Line", "Content"], ...kvLines.map((r, idx) => [String(idx + 1), r[0]])];
 }
 
-export function exportExcelWorkbook(
+export function buildExcelFile(
   filename: string,
   sheets: SpreadsheetSheetInput[]
-): void {
+): File {
   const wb = XLSX.utils.book_new();
   const usedNames = new Set<string>();
 
@@ -265,20 +280,35 @@ export function exportExcelWorkbook(
   });
 
   const out = XLSX.write(wb, { bookType: "xlsx", type: "array" });
-  const blob = new Blob([out], {
-    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  });
+  const mime =
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   const base = sanitizeFilename(filename.replace(/\.xlsx?$/i, ""), "spreadsheet");
-  triggerBlobDownload(blob, `${base}.xlsx`);
+  return new File([out], `${base}.xlsx`, { type: mime });
 }
 
-export function exportMarkdownToExcel(markdown: string, title = "rk_ai_sheet"): void {
+export function exportExcelWorkbook(
+  filename: string,
+  sheets: SpreadsheetSheetInput[]
+): void {
+  const file = buildExcelFile(filename, sheets);
+  triggerBlobDownload(file, file.name);
+}
+
+export function buildMarkdownExcelFile(
+  markdown: string,
+  title = "rk_ai_sheet"
+): File {
   const tables = extractTablesFromMarkdown(markdown);
   const sheets =
     tables.length > 0
       ? tables
       : [{ name: "Data", rows: markdownOrTextToRows(markdown) }];
-  exportExcelWorkbook(title, sheets);
+  return buildExcelFile(title, sheets);
+}
+
+export function exportMarkdownToExcel(markdown: string, title = "rk_ai_sheet"): void {
+  const file = buildMarkdownExcelFile(markdown, title);
+  triggerBlobDownload(file, file.name);
 }
 
 function escapeCsvCell(value: unknown, delimiter: string): string {
@@ -294,11 +324,11 @@ function escapeCsvCell(value: unknown, delimiter: string): string {
   return str;
 }
 
-export function exportCsvFile(
+export function buildCsvFile(
   filename: string,
   rows: string[][],
   delimiter: "," | "\t" = ","
-): void {
+): File {
   const safeRows = rows.length > 0 ? rows : [[""]];
   const csvBody = safeRows
     .map((row) => row.map((cell) => escapeCsvCell(cell, delimiter)).join(delimiter))
@@ -311,13 +341,29 @@ export function exportCsvFile(
       ? "text/tab-separated-values;charset=utf-8"
       : "text/csv;charset=utf-8";
   // Prepend UTF-8 BOM so Microsoft Excel renders ₹, Unicode, and accents properly
-  const blob = new Blob(["\uFEFF" + csvBody], { type: mime });
-  triggerBlobDownload(blob, `${base}.${ext}`);
+  return new File(["\uFEFF" + csvBody], `${base}.${ext}`, { type: mime });
+}
+
+export function exportCsvFile(
+  filename: string,
+  rows: string[][],
+  delimiter: "," | "\t" = ","
+): void {
+  const file = buildCsvFile(filename, rows, delimiter);
+  triggerBlobDownload(file, file.name);
+}
+
+export function buildMarkdownCsvFile(
+  markdown: string,
+  title = "rk_ai_data"
+): File {
+  const rows = markdownOrTextToRows(markdown);
+  return buildCsvFile(title, rows, ",");
 }
 
 export function exportMarkdownToCsv(markdown: string, title = "rk_ai_data"): void {
-  const rows = markdownOrTextToRows(markdown);
-  exportCsvFile(title, rows, ",");
+  const file = buildMarkdownCsvFile(markdown, title);
+  triggerBlobDownload(file, file.name);
 }
 
 function parseInlineRuns(text: string): TextRun[] {
@@ -424,13 +470,13 @@ function buildDocxTable(rows: string[][]): Table {
   });
 }
 
-export async function exportWordDocument({
+export async function buildWordFile({
   title,
   subtitle,
   content,
   author = "Rk Ai — Designed and Developed by Ricky Khatri",
   filename,
-}: WordExportOptions): Promise<void> {
+}: WordExportOptions): Promise<File> {
   const children: Array<Paragraph | Table> = [];
 
   // Title
@@ -696,14 +742,21 @@ export async function exportWordDocument({
 
   const blob = await Packer.toBlob(doc);
   const safeName = sanitizeFilename((filename || title || "document").replace(/\.docx?$/i, ""), "document");
-  triggerBlobDownload(blob, `${safeName}.docx`);
+  return new File([blob], `${safeName}.docx`, {
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  });
 }
 
-export function exportCustomTextFile(
+export async function exportWordDocument(options: WordExportOptions): Promise<void> {
+  const file = await buildWordFile(options);
+  triggerBlobDownload(file, file.name);
+}
+
+export function buildCustomTextFile(
   filename: string,
   content: string,
   mimeType?: string
-): void {
+): File {
   const safe = filename.replace(/[<>:"/\\|?*\x00-\x1F]/g, "").trim() || "file.txt";
   const ext = (safe.split(".").pop() || "txt").toLowerCase();
   const mimeMap: Record<string, string> = {
@@ -724,8 +777,18 @@ export function exportCustomTextFile(
     csv: "text/csv;charset=utf-8",
     tsv: "text/tab-separated-values;charset=utf-8",
   };
-  const blob = new Blob([content], { type: mimeType || mimeMap[ext] || "text/plain;charset=utf-8" });
-  triggerBlobDownload(blob, safe);
+  return new File([content], safe, {
+    type: mimeType || mimeMap[ext] || "text/plain;charset=utf-8",
+  });
+}
+
+export function exportCustomTextFile(
+  filename: string,
+  content: string,
+  mimeType?: string
+): void {
+  const file = buildCustomTextFile(filename, content, mimeType);
+  triggerBlobDownload(file, file.name);
 }
 
 export function getCodeBlockExtension(language?: string): string {

@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import type { ChatMessage, ChatThread } from "../types/chat";
+import { triggerBlobDownload } from "./fileGenerator";
 
 export interface PDFExportOptions {
   title: string;
@@ -9,7 +10,7 @@ export interface PDFExportOptions {
   content: string; // Markdown or plain text
 }
 
-export function generateCustomPDF({
+export function buildCustomPDFFile({
   title,
   subtitle,
   author = "Rk Ai — Designed and Developed by Ricky Khatri",
@@ -19,7 +20,7 @@ export function generateCustomPDF({
     day: "numeric",
   }),
   content,
-}: PDFExportOptions): void {
+}: PDFExportOptions): File {
   const doc = new jsPDF({
     orientation: "portrait",
     unit: "pt",
@@ -210,17 +211,28 @@ export function generateCustomPDF({
   // Stamp header and footer on all pages
   renderHeaderFooter();
 
-  // Save to file
+  // Return PDF File object
   const safeName = title
     .replace(/[^\w\s-]/g, "")
     .trim()
     .replace(/\s+/g, "_")
     .slice(0, 40);
-  doc.save(`${safeName || "document"}.pdf`);
+  const blob = doc.output("blob");
+  return new File([blob], `${safeName || "document"}.pdf`, {
+    type: "application/pdf",
+  });
 }
 
-export function exportMessageToPDF(message: ChatMessage, threadTitle: string): void {
-  generateCustomPDF({
+export function generateCustomPDF(options: PDFExportOptions): void {
+  const file = buildCustomPDFFile(options);
+  triggerBlobDownload(file, file.name);
+}
+
+export function buildMessagePDFFile(
+  message: ChatMessage,
+  threadTitle: string
+): File {
+  return buildCustomPDFFile({
     title: threadTitle || "Rk Ai Response",
     subtitle: `Exported message (${message.role === "assistant" ? "Rk Ai" : "User"})`,
     date: new Date(message.createdAt).toLocaleString(undefined, {
@@ -234,7 +246,12 @@ export function exportMessageToPDF(message: ChatMessage, threadTitle: string): v
   });
 }
 
-export function exportThreadToPDF(thread: ChatThread): void {
+export function exportMessageToPDF(message: ChatMessage, threadTitle: string): void {
+  const file = buildMessagePDFFile(message, threadTitle);
+  triggerBlobDownload(file, file.name);
+}
+
+export function buildThreadPDFFile(thread: ChatThread): File {
   const content = thread.messages
     .map((m) => {
       const sender = m.role === "assistant" ? "### Rk Ai" : "### You";
@@ -246,7 +263,7 @@ export function exportThreadToPDF(thread: ChatThread): void {
     })
     .join("\n\n");
 
-  generateCustomPDF({
+  return buildCustomPDFFile({
     title: thread.title || "Rk Ai Conversation",
     subtitle: `Total messages: ${thread.messages.length} | Exported from Rk Ai`,
     date: new Date(thread.updatedAt).toLocaleDateString(undefined, {
@@ -256,4 +273,9 @@ export function exportThreadToPDF(thread: ChatThread): void {
     }),
     content,
   });
+}
+
+export function exportThreadToPDF(thread: ChatThread): void {
+  const file = buildThreadPDFFile(thread);
+  triggerBlobDownload(file, file.name);
 }

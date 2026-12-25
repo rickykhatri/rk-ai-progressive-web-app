@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   Settings,
+  Share2,
   Sparkles,
   Ticket,
   Trash2,
@@ -34,6 +35,7 @@ interface SidebarProps {
   onRenameThread: (id: string, title: string) => void;
   onExportThread: (id: string) => void;
   onExportThreadPDF?: (id: string) => void;
+  onShareThread?: (id: string) => void;
   onOpenAssistants: () => void;
   onOpenSettings: () => void;
   onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
@@ -70,6 +72,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRenameThread,
   onExportThread,
   onExportThreadPDF,
+  onShareThread,
   onOpenAssistants,
   onOpenSettings,
   onOpenStudio,
@@ -187,6 +190,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <Pencil className="w-3.5 h-3.5" />
               </button>
+              {onShareThread && (
+                <button
+                  type="button"
+                  onClick={() => onShareThread(thread.id)}
+                  title="Share chat to apps or as file"
+                  aria-label="Share chat"
+                  className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-ink-muted hover:text-accent-text hover:bg-surface-hover transition cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                </button>
+              )}
               {onExportThreadPDF && (
                 <button
                   type="button"

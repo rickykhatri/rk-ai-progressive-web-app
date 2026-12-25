@@ -8,6 +8,7 @@ import {
   Image as ImageIcon,
   Loader2,
   RefreshCw,
+  Share2,
   Sparkles,
   Video,
   X,
@@ -21,15 +22,17 @@ import {
   renderAndRecordMotionVideo,
   type VideoTheme,
 } from "../utils/mediaStudio";
-import { generateCustomPDF } from "../utils/pdfGenerator";
+import { buildCustomPDFFile, generateCustomPDF } from "../utils/pdfGenerator";
 import { useInAppBrowser } from "./InAppBrowserModal";
 import type { ChatThread } from "../types/chat";
+import type { SharePayload } from "../utils/shareHelper";
 
 interface MediaStudioModalProps {
   isOpen: boolean;
   onClose: () => void;
   activeThread?: ChatThread | null;
   initialTab?: "image" | "video" | "pdf";
+  onShare?: (payload: SharePayload) => void;
 }
 
 export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
@@ -37,6 +40,7 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
   onClose,
   activeThread,
   initialTab = "image",
+  onShare,
 }) => {
   const { openLink } = useInAppBrowser();
   const [tab, setTab] = useState<"image" | "video" | "pdf">(initialTab);
@@ -129,6 +133,28 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     }
   };
 
+  const handleShareImage = () => {
+    if (!generatedImageUrl || !onShare) return;
+    const safeName =
+      imagePrompt.slice(0, 30).replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "_") ||
+      "ai_image";
+    onShare({
+      kind: "file",
+      title: `AI Image: ${imagePrompt.slice(0, 50)}`,
+      description: `Created with Rk Ai Studio (${imageStyle}, ${imageAspect})`,
+      textPreview: `${imagePrompt}\n\nImage link: ${generatedImageUrl}`,
+      filename: `${safeName}.png`,
+      formatLabel: "PNG Image",
+      buildFile: async () => {
+        const res = await fetch(generatedImageUrl);
+        const blob = await res.blob();
+        return new File([blob], `${safeName}.png`, {
+          type: blob.type || "image/png",
+        });
+      },
+    });
+  };
+
   const handleRecordVideo = async () => {
     setIsRecordingVideo(true);
     setVideoProgress(0);
@@ -160,6 +186,25 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     downloadBlob(recordedVideoBlob, `${safeName || "motion_video"}.webm`);
   };
 
+  const handleShareVideo = () => {
+    if (!recordedVideoBlob || !onShare) return;
+    const safeName =
+      videoTitle.slice(0, 30).replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "_") ||
+      "motion_video";
+    const file = new File([recordedVideoBlob], `${safeName}.webm`, {
+      type: recordedVideoBlob.type || "video/webm",
+    });
+    onShare({
+      kind: "file",
+      title: videoTitle || "Motion Video",
+      description: videoSubtitle || "Created with Rk Ai Motion Studio",
+      textPreview: `${videoTitle}\n${videoSubtitle}`,
+      filename: file.name,
+      formatLabel: "WebM Motion Video",
+      file,
+    });
+  };
+
   const handleGeneratePDF = () => {
     generateCustomPDF({
       title: pdfTitle,
@@ -168,6 +213,24 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
     });
     setPdfDownloaded(true);
     setTimeout(() => setPdfDownloaded(false), 2500);
+  };
+
+  const handleSharePDF = () => {
+    if (!onShare) return;
+    const file = buildCustomPDFFile({
+      title: pdfTitle,
+      subtitle: pdfSubtitle,
+      content: pdfContent,
+    });
+    onShare({
+      kind: "file",
+      title: pdfTitle || "PDF Document",
+      description: pdfSubtitle || "Generated with Rk Ai",
+      textPreview: pdfContent,
+      filename: file.name,
+      formatLabel: "PDF Document",
+      file,
+    });
   };
 
   return (
@@ -369,13 +432,23 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                       <Download className="w-4 h-4" />
                       <span>Download Image (.png)</span>
                     </button>
+                    {onShare && (
+                      <button
+                        type="button"
+                        onClick={handleShareImage}
+                        className="flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-accent-line bg-accent-soft px-4 py-2 text-xs sm:text-sm font-semibold text-accent-text hover:opacity-90 transition cursor-pointer"
+                      >
+                        <Share2 className="w-4 h-4" />
+                        <span>Share</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={handleGenerateImage}
                       className="flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2 text-xs sm:text-sm font-medium text-ink hover:bg-surface-hover transition cursor-pointer"
                     >
                       <RefreshCw className="w-4 h-4" />
-                      <span>Regenerate Variation</span>
+                      <span>Regenerate</span>
                     </button>
                   </div>
                 </div>
@@ -491,14 +564,26 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                       className="w-full aspect-video object-contain"
                     />
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleDownloadVideo}
-                    className="w-full flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-accent-hover transition cursor-pointer"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Download Video (.webm)</span>
-                  </button>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDownloadVideo}
+                      className="flex-1 flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-accent-hover transition cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Download Video (.webm)</span>
+                    </button>
+                    {onShare && (
+                      <button
+                        type="button"
+                        onClick={handleShareVideo}
+                        className="flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-accent-line bg-accent-soft px-4 py-2 text-xs sm:text-sm font-semibold text-accent-text hover:opacity-90 transition cursor-pointer"
+                      >
+                        <Share2 className="w-4 h-4" />
+                        <span>Share Video</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -564,13 +649,13 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                 />
               </div>
 
-              {/* Generate PDF Button */}
-              <div className="pt-1">
+              {/* Generate & Share PDF Buttons */}
+              <div className="flex flex-col sm:flex-row gap-2 pt-1">
                 <button
                   type="button"
                   onClick={handleGeneratePDF}
                   disabled={!pdfTitle.trim() || !pdfContent.trim()}
-                  className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-accent-hover active:scale-[0.99] disabled:opacity-50 transition cursor-pointer"
+                  className="flex-1 flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-accent-hover active:scale-[0.99] disabled:opacity-50 transition cursor-pointer"
                 >
                   {pdfDownloaded ? (
                     <>
@@ -584,6 +669,17 @@ export const MediaStudioModal: React.FC<MediaStudioModalProps> = ({
                     </>
                   )}
                 </button>
+                {onShare && (
+                  <button
+                    type="button"
+                    onClick={handleSharePDF}
+                    disabled={!pdfTitle.trim() || !pdfContent.trim()}
+                    className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-accent-line bg-accent-soft px-4 py-2.5 text-sm font-semibold text-accent-text hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
+                  >
+                    <Share2 className="w-4 h-4" />
+                    <span>Share PDF</span>
+                  </button>
+                )}
               </div>
             </div>
           )}

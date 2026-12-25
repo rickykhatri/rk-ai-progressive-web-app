@@ -1,16 +1,18 @@
 import React, { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Check, Copy, Download } from "lucide-react";
+import { Check, Copy, Download, Share2 } from "lucide-react";
 import { sanitizeHttpUrl, useInAppBrowser } from "./InAppBrowserModal";
 import { exportCustomTextFile, getCodeBlockExtension } from "../utils/fileGenerator";
+import type { SharePayload } from "../utils/shareHelper";
 
 interface CodeBlockProps {
   language?: string;
   value: string;
+  onShare?: (payload: SharePayload) => void;
 }
 
-const CodeBlock: React.FC<CodeBlockProps> = ({ language, value }) => {
+const CodeBlock: React.FC<CodeBlockProps> = ({ language, value, onShare }) => {
   const [copied, setCopied] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
 
@@ -55,6 +57,24 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ language, value }) => {
               </>
             )}
           </button>
+          {onShare && (
+            <button
+              type="button"
+              onClick={() =>
+                onShare({
+                  kind: "text",
+                  title: `${language || "Code"} Snippet`,
+                  text: value,
+                  filename: `rk-ai-${ext}.${ext}`,
+                })
+              }
+              title={`Share this ${language || "code"} snippet`}
+              className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-slate-200 hover:bg-white/10 hover:text-white transition cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Share</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleCopy}
@@ -83,9 +103,10 @@ const CodeBlock: React.FC<CodeBlockProps> = ({ language, value }) => {
 
 interface MarkdownRendererProps {
   content: string;
+  onShare?: (payload: SharePayload) => void;
 }
 
-export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) => {
+export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, onShare }) => {
   const { openLink } = useInAppBrowser();
   return (
     <div className="prose-rk text-[16.5px] leading-[1.68] text-ink break-words">
@@ -163,7 +184,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content }) =
             const raw = String(children).replace(/\n$/, "");
             const isBlock = Boolean(match) || raw.includes("\n");
             if (isBlock) {
-              return <CodeBlock language={match?.[1]} value={raw} />;
+              return <CodeBlock language={match?.[1]} value={raw} onShare={onShare} />;
             }
             return (
               <code className="rounded-md bg-code-inline px-1.5 py-0.5 text-[14px] font-mono text-ink-strong">

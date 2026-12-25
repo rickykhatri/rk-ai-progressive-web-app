@@ -14,6 +14,7 @@ import {
   Plus,
   Rows3,
   Send,
+  Share2,
   Table2,
   Trash2,
   Upload,
@@ -21,6 +22,11 @@ import {
 } from "lucide-react";
 import type { ChatAttachment, ChatThread } from "../types/chat";
 import {
+  base64ToFile,
+  buildCsvFile,
+  buildCustomTextFile,
+  buildExcelFile,
+  buildWordFile,
   exportCsvFile,
   exportCustomTextFile,
   exportExcelWorkbook,
@@ -30,8 +36,9 @@ import {
   parseCsvOrTsvText,
   sanitizeFilename,
 } from "../utils/fileGenerator";
-import { generateCustomPDF } from "../utils/pdfGenerator";
+import { buildCustomPDFFile, generateCustomPDF } from "../utils/pdfGenerator";
 import type { ParsedFileResult } from "../utils/fileParser";
+import type { SharePayload } from "../utils/shareHelper";
 
 export type FileWorkspaceTab = "create" | "read";
 export type CreateFormat = "xlsx" | "csv" | "docx" | "pdf" | "custom";
@@ -43,6 +50,7 @@ interface FileWorkspaceModalProps {
   initialFormat?: CreateFormat;
   activeThread?: ChatThread | null;
   onAttachAndExplain?: (prompt: string, attachments: ChatAttachment[]) => void;
+  onShare?: (payload: SharePayload) => void;
 }
 
 interface CreatedDownloadNotice {
@@ -50,6 +58,7 @@ interface CreatedDownloadNotice {
   formatLabel: string;
   timestamp: number;
   redownload: () => void;
+  share?: () => void;
 }
 
 const DEFAULT_SHEET_ROWS: string[][] = [
@@ -99,6 +108,7 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
   initialFormat = "xlsx",
   activeThread,
   onAttachAndExplain,
+  onShare,
 }) => {
   const [tab, setTab] = useState<FileWorkspaceTab>(initialTab);
   const [createFormat, setCreateFormat] = useState<CreateFormat>(initialFormat);
@@ -235,6 +245,27 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
     }
   };
 
+  const handleShareCreatedSpreadsheet = (asCsv: boolean) => {
+    if (!onShare) return;
+    const base = sanitizeFilename(sheetFilename, "spreadsheet");
+    const file = asCsv
+      ? buildCsvFile(base, rows, ",")
+      : buildExcelFile(base, [{ name: sheetName || "Sheet1", rows }]);
+    const preview = rows
+      .slice(0, 12)
+      .map((r) => r.join(" | "))
+      .join("\n");
+    onShare({
+      kind: "file",
+      title: file.name,
+      description: `${asCsv ? "CSV" : "Excel"} file (${rows.length} rows) created with Rk Ai`,
+      textPreview: preview,
+      filename: file.name,
+      formatLabel: asCsv ? "CSV File (.csv)" : "Excel Workbook (.xlsx)",
+      file,
+    });
+  };
+
   const handleDownloadCreatedSpreadsheet = (asCsv: boolean) => {
     const base = sanitizeFilename(sheetFilename, "spreadsheet");
     const run = () => {
@@ -250,6 +281,33 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
       formatLabel: asCsv ? "CSV File" : "Excel Workbook",
       timestamp: Date.now(),
       redownload: run,
+      share: onShare ? () => handleShareCreatedSpreadsheet(asCsv) : undefined,
+    });
+  };
+
+  const handleShareCreatedDocument = async (asPdf: boolean) => {
+    if (!onShare) return;
+    const base = sanitizeFilename(docFilename || docTitle, "document");
+    const file = asPdf
+      ? buildCustomPDFFile({
+          title: docTitle || base,
+          subtitle: docSubtitle,
+          content: docContent,
+        })
+      : await buildWordFile({
+          title: docTitle || base,
+          subtitle: docSubtitle,
+          content: docContent,
+          filename: base,
+        });
+    onShare({
+      kind: "file",
+      title: docTitle || file.name,
+      description: `${asPdf ? "PDF" : "Word"} document created with Rk Ai`,
+      textPreview: docContent,
+      filename: file.name,
+      formatLabel: asPdf ? "PDF Document (.pdf)" : "Word Document (.docx)",
+      file,
     });
   };
 
@@ -281,10 +339,28 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
         redownload: () => {
           void run();
         },
+        share: onShare ? () => { void handleShareCreatedDocument(asPdf); } : undefined,
       });
     } finally {
       setIsExporting(false);
     }
+  };
+
+  const handleShareCreatedCustom = () => {
+    if (!onShare) return;
+    const cleanExt = customExt.replace(/^\.+/, "").trim() || "txt";
+    const base = sanitizeFilename(customFilename, "file").replace(/\.[^.]+$/, "");
+    const fullName = `${base}.${cleanExt}`;
+    const file = buildCustomTextFile(fullName, customBody);
+    onShare({
+      kind: "file",
+      title: fullName,
+      description: `${cleanExt.toUpperCase()} file created with Rk Ai`,
+      textPreview: customBody,
+      filename: fullName,
+      formatLabel: `${cleanExt.toUpperCase()} File`,
+      file,
+    });
   };
 
   const handleDownloadCreatedCustom = () => {
@@ -298,6 +374,7 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
       formatLabel: `${cleanExt.toUpperCase()} File`,
       timestamp: Date.now(),
       redownload: run,
+      share: onShare ? handleShareCreatedCustom : undefined,
     });
   };
 
@@ -361,22 +438,52 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
     setTab("create");
   };
 
+  const handleShareOpenedFile = () => {
+    if (!openedFileMeta || !parsedResult || !onShare) return;
+    const file = base64ToFile(
+      openedFileMeta.rawBase64,
+      openedFileMeta.name,
+      openedFileMeta.mimeType
+    );
+    onShare({
+      kind: "file",
+      title: openedFileMeta.name,
+      description: `${parsedResult.metaLabel} · ${formatSize(openedFileMeta.size)}`,
+      textPreview: parsedResult.extractedText.slice(0, 3000),
+      filename: openedFileMeta.name,
+      formatLabel: parsedResult.metaLabel,
+      file,
+    });
+  };
+
   const handleConvertOpenedFile = async (target: "xlsx" | "csv" | "docx" | "pdf" | "txt") => {
     if (!parsedResult || !openedFileMeta) return;
     const base = sanitizeFilename(openedFileMeta.name.replace(/\.[^.]+$/, ""), "converted");
     if (target === "xlsx") {
-      if (parsedResult.sheets && parsedResult.sheets.length > 0) {
-        exportExcelWorkbook(base, parsedResult.sheets);
-      } else {
-        exportExcelWorkbook(base, [
-          { name: "Data", rows: markdownOrTextToRows(parsedResult.extractedText) },
-        ]);
-      }
+      const sheets =
+        parsedResult.sheets && parsedResult.sheets.length > 0
+          ? parsedResult.sheets
+          : [{ name: "Data", rows: markdownOrTextToRows(parsedResult.extractedText) }];
+      exportExcelWorkbook(base, sheets);
       setCreatedNotice({
         filename: `${base}.xlsx`,
         formatLabel: "Converted Excel",
         timestamp: Date.now(),
         redownload: () => handleConvertOpenedFile("xlsx"),
+        share: onShare
+          ? () => {
+              const file = buildExcelFile(base, sheets);
+              onShare({
+                kind: "file",
+                title: file.name,
+                description: `Converted from ${openedFileMeta.name}`,
+                textPreview: parsedResult.extractedText.slice(0, 2000),
+                filename: file.name,
+                formatLabel: "Excel Workbook (.xlsx)",
+                file,
+              });
+            }
+          : undefined,
       });
     } else if (target === "csv") {
       const sheetRows =
@@ -388,6 +495,20 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
         formatLabel: "Converted CSV",
         timestamp: Date.now(),
         redownload: () => handleConvertOpenedFile("csv"),
+        share: onShare
+          ? () => {
+              const file = buildCsvFile(base, sheetRows, ",");
+              onShare({
+                kind: "file",
+                title: file.name,
+                description: `Converted from ${openedFileMeta.name}`,
+                textPreview: parsedResult.extractedText.slice(0, 2000),
+                filename: file.name,
+                formatLabel: "CSV File (.csv)",
+                file,
+              });
+            }
+          : undefined,
       });
     } else if (target === "docx") {
       await exportWordDocument({
@@ -403,6 +524,25 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
         redownload: () => {
           void handleConvertOpenedFile("docx");
         },
+        share: onShare
+          ? () => {
+              onShare({
+                kind: "file",
+                title: `${base}.docx`,
+                description: `Converted from ${openedFileMeta.name}`,
+                textPreview: parsedResult.extractedText.slice(0, 2000),
+                filename: `${base}.docx`,
+                formatLabel: "Word Document (.docx)",
+                buildFile: () =>
+                  buildWordFile({
+                    title: base,
+                    subtitle: parsedResult.metaLabel,
+                    content: parsedResult.extractedText,
+                    filename: base,
+                  }),
+              });
+            }
+          : undefined,
       });
     } else if (target === "pdf") {
       generateCustomPDF({
@@ -415,6 +555,24 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
         formatLabel: "Converted PDF",
         timestamp: Date.now(),
         redownload: () => handleConvertOpenedFile("pdf"),
+        share: onShare
+          ? () => {
+              const file = buildCustomPDFFile({
+                title: base,
+                subtitle: parsedResult.metaLabel,
+                content: parsedResult.extractedText,
+              });
+              onShare({
+                kind: "file",
+                title: file.name,
+                description: `Converted from ${openedFileMeta.name}`,
+                textPreview: parsedResult.extractedText.slice(0, 2000),
+                filename: file.name,
+                formatLabel: "PDF Document (.pdf)",
+                file,
+              });
+            }
+          : undefined,
       });
     } else {
       exportCustomTextFile(`${base}.txt`, parsedResult.extractedText);
@@ -423,6 +581,20 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
         formatLabel: "Extracted Text",
         timestamp: Date.now(),
         redownload: () => handleConvertOpenedFile("txt"),
+        share: onShare
+          ? () => {
+              const file = buildCustomTextFile(`${base}.txt`, parsedResult.extractedText);
+              onShare({
+                kind: "file",
+                title: file.name,
+                description: `Extracted from ${openedFileMeta.name}`,
+                textPreview: parsedResult.extractedText.slice(0, 2000),
+                filename: file.name,
+                formatLabel: "Plain Text (.txt)",
+                file,
+              });
+            }
+          : undefined,
       });
     }
   };
@@ -530,6 +702,16 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              {createdNotice.share && (
+                <button
+                  type="button"
+                  onClick={createdNotice.share}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-accent-line bg-surface px-3 py-1 text-xs font-semibold text-accent-text hover:bg-surface-hover transition cursor-pointer"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>Share</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={createdNotice.redownload}
@@ -738,7 +920,7 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
                     </table>
                   </div>
 
-                  {/* Download Actions */}
+                  {/* Download & Share Actions */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                     <button
                       type="button"
@@ -765,6 +947,18 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
                       <span>Download CSV (.csv)</span>
                     </button>
                   </div>
+                  {onShare && (
+                    <button
+                      type="button"
+                      onClick={() => handleShareCreatedSpreadsheet(createFormat === "csv")}
+                      className="flex w-full min-h-[40px] items-center justify-center gap-2 rounded-xl border border-accent-line bg-accent-soft px-4 py-2 text-xs sm:text-sm font-semibold text-accent-text hover:opacity-90 transition cursor-pointer"
+                    >
+                      <Share2 className="w-4 h-4" />
+                      <span>
+                        Share {createFormat === "csv" ? "CSV (.csv)" : "Excel (.xlsx)"} to Apps
+                      </span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -866,6 +1060,19 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
                       <span>Download PDF (.pdf)</span>
                     </button>
                   </div>
+                  {onShare && (
+                    <button
+                      type="button"
+                      disabled={isExporting || !docContent.trim()}
+                      onClick={() => void handleShareCreatedDocument(createFormat === "pdf")}
+                      className="flex w-full min-h-[40px] items-center justify-center gap-2 rounded-xl border border-accent-line bg-accent-soft px-4 py-2 text-xs sm:text-sm font-semibold text-accent-text hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
+                    >
+                      <Share2 className="w-4 h-4" />
+                      <span>
+                        Share {createFormat === "pdf" ? "PDF (.pdf)" : "Word (.docx)"} to Apps
+                      </span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -944,18 +1151,30 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
                     />
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleDownloadCreatedCustom}
-                    className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-accent-hover transition cursor-pointer"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>
-                      Create &amp; Download{" "}
-                      {sanitizeFilename(customFilename, "file").replace(/\.[^.]+$/, "")}.
-                      {customExt.replace(/^\.+/, "") || "txt"}
-                    </span>
-                  </button>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDownloadCreatedCustom}
+                      className="flex-1 flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-accent-hover transition cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>
+                        Create &amp; Download{" "}
+                        {sanitizeFilename(customFilename, "file").replace(/\.[^.]+$/, "")}.
+                        {customExt.replace(/^\.+/, "") || "txt"}
+                      </span>
+                    </button>
+                    {onShare && (
+                      <button
+                        type="button"
+                        onClick={handleShareCreatedCustom}
+                        className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-accent-line bg-accent-soft px-4 py-2.5 text-sm font-semibold text-accent-text hover:opacity-90 transition cursor-pointer"
+                      >
+                        <Share2 className="w-4 h-4" />
+                        <span>Share File</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </>
@@ -1045,6 +1264,16 @@ export const FileWorkspaceModal: React.FC<FileWorkspaceModalProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {onShare && (
+                        <button
+                          type="button"
+                          onClick={handleShareOpenedFile}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-accent-line bg-accent-soft px-3 py-1.5 text-xs font-semibold text-accent-text hover:opacity-90 transition cursor-pointer"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span>Share File</span>
+                        </button>
+                      )}
                       {onAttachAndExplain && (
                         <button
                           type="button"
