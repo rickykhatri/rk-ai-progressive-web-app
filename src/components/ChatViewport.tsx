@@ -48,6 +48,7 @@ import { InlineChatMediaCard } from "./InlineChatMediaCard";
 import { useInAppBrowser } from "./InAppBrowserModal";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { RkLogo } from "./RkLogo";
+import { AdsenseBanner } from "./AdsenseBanner";
 
 import { detectBookingIntent, type BookingPrefill } from "../data/bookingData";
 import { buildMailtoHref } from "../utils/emailHelper";
@@ -1442,7 +1443,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       {musicPlayerSlot}
 
       {/* Bottom Composer */}
-      <footer className="composer-scrim shrink-0 px-3 sm:px-6 pt-2 pb-safe">
+      <footer className="composer-scrim shrink-0 px-3 sm:px-6 pt-2 pb-safe space-y-1">
+        <AdsenseBanner placement="composer" />
         <form
           onSubmit={handleSubmit}
           className="mx-auto max-w-3xl rounded-2xl border border-line bg-surface shadow-sm focus-within:border-accent transition-colors"

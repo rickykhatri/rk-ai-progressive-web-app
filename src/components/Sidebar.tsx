@@ -21,6 +21,7 @@ import type { AssistantPersona, ChatThread } from "../types/chat";
 import { useInAppBrowser } from "./InAppBrowserModal";
 import { PWAInstallButton } from "./PWAInstallButton";
 import { RkLogo } from "./RkLogo";
+import { AdsenseBanner } from "./AdsenseBanner";
 
 interface SidebarProps {
   isOpen: boolean;
@@ -426,6 +427,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span>Settings</span>
             </button>
           </div>
+
+          <AdsenseBanner placement="sidebar" />
 
           <p className="pt-1 text-center text-[11px] text-ink-muted">
             Designed and Developed by{" "}

@@ -286,6 +286,11 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
     const trimmed = targetQuery.trim();
     if (!trimmed) return;
 
+    // Refine question queries for precise search outcomes
+    const refinedQuery = trimmed
+      .replace(/^(?:can you|please|tell me|show me|find out|search for|what is|how do i|who is)\s+/i, "")
+      .trim() || trimmed;
+
     setQuery(trimmed);
     setShowSuggestions(false);
     setActiveSuggestionIdx(-1);
@@ -302,7 +307,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
     const serpPromise = fetch("/api/google-search", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: trimmed, page: 1 }),
+      body: JSON.stringify({ query: refinedQuery, page: 1 }),
     })
       .then(async (res) => {
         if (!res.ok) {
@@ -336,7 +341,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
             messages: [
               {
                 role: "user",
-                text: `Provide a crisp, helpful Google-style AI Overview (2-3 short paragraphs or key bullet points) answering: "${trimmed}"`,
+                text: `Provide a highly precise, authoritative Google-style AI Overview with direct answers and bullet points for: "${trimmed}"`,
               },
             ],
           }),
