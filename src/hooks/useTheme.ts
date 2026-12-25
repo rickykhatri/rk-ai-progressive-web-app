@@ -26,7 +26,7 @@ const THEME_META_COLORS: Record<ThemePreference, string> = {
 };
 
 export function useTheme(preference: ThemePreference) {
-  const safeTheme: ThemePreference = VALID_THEMES.includes(preference) ? preference : "dark";
+  const safeTheme: ThemePreference = VALID_THEMES.includes(preference) ? preference : "light";
   const [resolvedTheme, setResolvedTheme] = useState<ThemePreference>(safeTheme);
 
   useEffect(() => {

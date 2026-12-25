@@ -48,7 +48,8 @@ import type {
 } from "./types/chat";
 
 const STORAGE_THREADS_KEY = "rk_ai_threads_v1";
-const STORAGE_SETTINGS_KEY = "rk_ai_settings_v3";
+const STORAGE_SETTINGS_KEY = "rk_ai_settings_v4";
+const LEGACY_SETTINGS_KEY = "rk_ai_settings_v3";
 const STORAGE_CUSTOM_PERSONAS_KEY = "rk_ai_custom_personas_v1";
 const STORAGE_ALARMS_KEY = "rk_ai_alarms_v1";
 
@@ -57,7 +58,7 @@ const DEFAULT_SETTINGS: ChatSettings = {
   thinkingLevel: "low",
   useSearchByDefault: false,
   useMcpByDefault: true,
-  theme: "dark",
+  theme: "light",
 };
 
 function buildLocalChatTitle(prompt: string, attachmentName?: string): string {
@@ -95,10 +96,18 @@ export default function App() {
   const [threads, setThreads] = useState<ChatThread[]>(() =>
     loadJSON<ChatThread[]>(STORAGE_THREADS_KEY, [])
   );
-  const [settings, setSettings] = useState<ChatSettings>(() => ({
-    ...DEFAULT_SETTINGS,
-    ...loadJSON<Partial<ChatSettings>>(STORAGE_SETTINGS_KEY, {}),
-  }));
+  const [settings, setSettings] = useState<ChatSettings>(() => {
+    const saved = loadJSON<Partial<ChatSettings> | null>(STORAGE_SETTINGS_KEY, null);
+    if (saved) {
+      return { ...DEFAULT_SETTINGS, ...saved };
+    }
+    const legacy = loadJSON<Partial<ChatSettings>>(LEGACY_SETTINGS_KEY, {});
+    return {
+      ...DEFAULT_SETTINGS,
+      ...legacy,
+      theme: "light",
+    };
+  });
   const [customPersonas, setCustomPersonas] = useState<AssistantPersona[]>(() =>
     loadJSON<AssistantPersona[]>(STORAGE_CUSTOM_PERSONAS_KEY, [])
   );

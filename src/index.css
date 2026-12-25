@@ -32,7 +32,35 @@
     --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-    /* Default to Dark tokens */
+    /* Default to Light tokens */
+    color-scheme: light;
+    --rk-canvas: #F8FAFC;
+    --rk-sidebar: #F1F5F9;
+    --rk-surface: #FFFFFF;
+    --rk-surface-raised: #EEF2F6;
+    --rk-surface-hover: #E2E8F0;
+    --rk-border: #E2E8F0;
+    --rk-border-strong: #CBD5E1;
+    --rk-text: #1E293B;
+    --rk-text-strong: #0F172A;
+    --rk-text-muted: #64748B;
+    --rk-accent: #2563EB;
+    --rk-accent-hover: #1D4ED8;
+    --rk-accent-text: #2563EB;
+    --rk-accent-soft: rgba(37, 99, 235, 0.10);
+    --rk-accent-border: rgba(37, 99, 235, 0.35);
+    --rk-bubble-bg: #2563EB;
+    --rk-bubble-text: #FFFFFF;
+    --rk-bubble-chip: rgba(29, 78, 216, 0.85);
+    --rk-code-bg: #0F172A;
+    --rk-code-header: #1E293B;
+    --rk-code-inline: #E2E8F0;
+    --rk-header-bg: rgba(248, 250, 252, 0.90);
+    --rk-logo-a: #1E40AF;
+    --rk-logo-b: #2563EB;
+  }
+
+  html.dark {
     color-scheme: dark;
     --rk-canvas: #0B0F19;
     --rk-sidebar: #0D1322;
