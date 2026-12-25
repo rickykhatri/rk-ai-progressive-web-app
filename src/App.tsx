@@ -9,6 +9,7 @@ import {
   EventsAlarmsModal,
 } from "./components/EventsAlarmsModal";
 import { BookingModal } from "./components/BookingModal";
+import { DeepResearchModal } from "./components/DeepResearchModal";
 import { GoogleSearchModal } from "./components/GoogleSearchModal";
 import { InAppBrowserProvider } from "./components/InAppBrowserModal";
 import type { BookingPrefill } from "./data/bookingData";
@@ -133,6 +134,8 @@ export default function App() {
   const [eventsAlarmsTab, setEventsAlarmsTab] = useState<"alarms" | "events">("alarms");
   const [bookingOpen, setBookingOpen] = useState(false);
   const [bookingPrefill, setBookingPrefill] = useState<BookingPrefill | null>(null);
+  const [deepResearchOpen, setDeepResearchOpen] = useState(false);
+  const [deepResearchTopic, setDeepResearchTopic] = useState("");
   const [ringingAlarm, setRingingAlarm] = useState<AlarmItem | null>(null);
   const [studioTab, setStudioTab] = useState<"image" | "video" | "pdf">("image");
   const [filesOpen, setFilesOpen] = useState(false);
@@ -1451,7 +1454,7 @@ export default function App() {
 
   return (
     <InAppBrowserProvider onSendToChat={(prompt) => handleSendMessage(prompt, [])}>
-      <div className="flex h-dvh w-full overflow-hidden bg-canvas text-ink transition-colors duration-200">
+      <div className="flex h-full h-screen h-[100dvh] w-full min-h-0 overflow-hidden bg-canvas text-ink transition-colors duration-200">
       <Sidebar
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -1542,6 +1545,10 @@ export default function App() {
         onOpenBooking={(prefill) => {
           setBookingPrefill(prefill ?? null);
           setBookingOpen(true);
+        }}
+        onOpenDeepResearch={(topic) => {
+          setDeepResearchTopic(topic || "");
+          setDeepResearchOpen(true);
         }}
         activeAlarmCount={activeAlarmCount}
         activeMediaId={activeMediaId}
@@ -1654,6 +1661,14 @@ export default function App() {
         prefill={bookingPrefill}
         onCreateAlarm={handleCreateAlarm}
         onSendToChat={(prompt) => handleSendMessage(prompt, [])}
+      />
+
+      <DeepResearchModal
+        isOpen={deepResearchOpen}
+        onClose={() => setDeepResearchOpen(false)}
+        initialTopic={deepResearchTopic}
+        onSendToChat={(prompt) => handleSendMessage(prompt, [])}
+        onShare={(payload) => setSharePayload(payload)}
       />
 
       <AlarmRingingOverlay

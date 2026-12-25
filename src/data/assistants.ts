@@ -3,10 +3,10 @@ import type { AssistantPersona, StarterPrompt } from "../types/chat";
 export const DEFAULT_PERSONAS: AssistantPersona[] = [
   {
     id: "general",
-    name: "Smart General",
-    tagline: "Clear everyday reasoning, planning, and answers",
+    name: "Everyday Assistant",
+    tagline: "Clear everyday answers, planning, spreadsheets, and advice",
     systemInstruction:
-      "Give direct, well-structured answers. Anticipate helpful follow-ups without unnecessary filler.",
+      "Give direct, helpful, and friendly answers. Favor clear language, clean bullet points, and well-structured Markdown tables when presenting data, comparisons, budgets, or lists so users can easily export them to Excel or PDF with one click.",
   },
   {
     id: "coder",

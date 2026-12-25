@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlarmClock,
   ArrowUp,
   BedDouble,
+  BookOpen,
   Bus,
   Check,
   Copy,
@@ -97,6 +98,7 @@ interface ChatViewportProps {
   onOpenGoogleSearch?: (initialQuery?: string) => void;
   onOpenEventsAlarms?: (tab?: "alarms" | "events") => void;
   onOpenBooking?: (prefill?: BookingPrefill) => void;
+  onOpenDeepResearch?: (topic?: string) => void;
   activeAlarmCount?: number;
   musicPlayerSlot?: React.ReactNode;
   activeMediaId?: string | null;
@@ -293,6 +295,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   onOpenGoogleSearch,
   onOpenEventsAlarms,
   onOpenBooking,
+  onOpenDeepResearch,
   activeAlarmCount = 0,
   musicPlayerSlot,
   activeMediaId = null,
@@ -319,7 +322,30 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const [isReadingFiles, setIsReadingFiles] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [sharedNotice, setSharedNotice] = useState<string | null>(null);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const toolsMenuRef = useRef<HTMLDivElement | null>(null);
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target as Node)) {
+        setToolsMenuOpen(false);
+      }
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setToolsMenuOpen(false);
+      }
+    }
+    if (toolsMenuOpen) {
+      document.addEventListener("mousedown", handleClickOutside);
+      document.addEventListener("keydown", handleKeyDown);
+      return () => {
+        document.removeEventListener("mousedown", handleClickOutside);
+        document.removeEventListener("keydown", handleKeyDown);
+      };
+    }
+  }, [toolsMenuOpen]);
 
   useEffect(() => {
     setEditingMsgId(null);
@@ -516,16 +542,122 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
     }
   };
 
+  const SLASH_COMMANDS = useMemo(
+    () => [
+      {
+        cmd: "/research",
+        label: "Autonomous Deep Research",
+        desc: "Multi-step web crawl & structured report",
+        icon: BookOpen,
+        action: (arg?: string) => onOpenDeepResearch?.(arg || undefined),
+      },
+      {
+        cmd: "/google",
+        label: "Google Multi-Search",
+        desc: "Live search with Wikipedia, Scholar & Books",
+        icon: Search,
+        action: (arg?: string) => onOpenGoogleSearch?.(arg || undefined),
+      },
+      {
+        cmd: "/excel",
+        label: "Excel Spreadsheet Studio",
+        desc: "Create and download .xlsx table",
+        icon: FileSpreadsheet,
+        action: () => onOpenFiles?.("create", "xlsx"),
+      },
+      {
+        cmd: "/word",
+        label: "Word Document Studio",
+        desc: "Create and download .docx document",
+        icon: FileText,
+        action: () => onOpenFiles?.("create", "docx"),
+      },
+      {
+        cmd: "/pdf",
+        label: "Generate / Export PDF",
+        desc: "Create formatted PDF document",
+        icon: FileText,
+        action: () => handleComposerPDF(),
+      },
+      {
+        cmd: "/alarms",
+        label: "Alarms & Reminders",
+        desc: "Set alarm with ringtone & notification",
+        icon: AlarmClock,
+        action: () => onOpenEventsAlarms?.("alarms"),
+      },
+      {
+        cmd: "/book",
+        label: "Travel & Ticket Booking",
+        desc: "Trains, Buses, Flights & Hotels",
+        icon: Ticket,
+        action: (arg?: string) => onOpenBooking?.(detectBookingIntent(arg || "") ?? undefined),
+      },
+      {
+        cmd: "/studio",
+        label: "AI Creation Studio",
+        desc: "AI Artwork, motion video & music",
+        icon: Sparkles,
+        action: () => onOpenStudio?.(),
+      },
+    ],
+    [
+      onOpenDeepResearch,
+      onOpenGoogleSearch,
+      onOpenFiles,
+      onOpenEventsAlarms,
+      onOpenBooking,
+      onOpenStudio,
+    ]
+  );
+
+  const matchingCommands = useMemo(() => {
+    if (!draft.startsWith("/")) return [];
+    const query = draft.slice(1).trim().toLowerCase();
+    if (!query) return SLASH_COMMANDS;
+    return SLASH_COMMANDS.filter(
+      (c) =>
+        c.cmd.toLowerCase().includes(query) ||
+        c.label.toLowerCase().includes(query) ||
+        c.desc.toLowerCase().includes(query)
+    );
+  }, [draft, SLASH_COMMANDS]);
+
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (isGenerating) return;
     const trimmed = draft.trim();
     if (!trimmed && attachments.length === 0) return;
     if (isListening) stopSpeech();
+
+    // Check for slash commands
+    if (trimmed.startsWith("/")) {
+      const parts = trimmed.split(" ");
+      const cmd = parts[0].toLowerCase();
+      const arg = parts.slice(1).join(" ").trim();
+
+      const matched = SLASH_COMMANDS.find((c) => c.cmd.toLowerCase() === cmd);
+      if (matched) {
+        setDraft("");
+        setToolsMenuOpen(false);
+        matched.action(arg);
+        if (textareaRef.current) {
+          textareaRef.current.style.height = "auto";
+        }
+        return;
+      }
+      if (cmd === "/clear") {
+        setDraft("");
+        onNewChat();
+        return;
+      }
+    }
+
     onSendMessage(trimmed, attachments);
     setDraft("");
     setAttachments([]);
     setSharedNotice(null);
+    setToolsMenuOpen(false);
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
     }
@@ -606,7 +738,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
 
   return (
     <div
-      className="relative flex flex-1 flex-col min-w-0 h-full bg-canvas transition-colors duration-200"
+      className="relative flex flex-1 flex-col min-w-0 min-h-0 h-full overflow-hidden bg-canvas transition-colors duration-200"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -642,21 +774,15 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               <span aria-hidden="true">·</span>
               <span>
                 {activeModel === "gemini-3.5-flash-lite"
-                  ? "Rk Lite"
+                  ? "Quick"
                   : activeModel === "gemini-helium"
-                    ? "Rk Fast"
-                    : "Rk Pro"}
+                    ? "Balanced"
+                    : "Deep"}
               </span>
               {useSearch && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">Free Live Web</span>
-                </>
-              )}
-              {useMcp && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-accent-text font-medium">MCP</span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">Live Web</span>
                 </>
               )}
             </div>
@@ -721,12 +847,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               <button
                 type="button"
                 onClick={onExportCurrent}
-                title="Export chat as Markdown"
-                aria-label="Export chat as Markdown"
+                title="Save conversation as clean text file"
+                aria-label="Save conversation as text"
                 className="min-h-[40px] px-2.5 flex items-center justify-center gap-1 rounded-xl border border-line bg-surface text-xs font-medium text-ink-muted hover:text-ink-strong hover:bg-surface-hover transition cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">MD</span>
+                <span className="hidden sm:inline">Text</span>
               </button>
             </div>
           ) : (
@@ -752,9 +878,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       )}
 
       {/* Main Message Scroll Area */}
-      <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
+      <main className="flex-1 min-h-0 overflow-y-auto px-4 py-3 sm:px-6 overscroll-contain">
         {messages.length === 0 ? (
-          <div className="mx-auto flex max-w-3xl flex-col items-center justify-center pt-4 sm:pt-10 pb-8">
+          <div className="mx-auto flex max-w-3xl flex-col items-center justify-center pt-2 sm:pt-6 pb-6">
             <RkLogo size={54} className="shadow-lg shadow-black/15 rounded-2xl" />
             <h2 className="mt-4 font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink-strong text-center text-balance">
               How can Rk Ai help today?
@@ -794,101 +920,151 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               })}
             </div>
 
-            {/* Creation Studio Quick Actions */}
-            <div className="mt-5 w-full rounded-2xl border border-line bg-surface-raised/40 p-3.5">
-              <div className="flex items-center justify-between mb-2.5 px-0.5">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-strong">
+            {/* Core Power Capabilities Hub */}
+            <div className="mt-6 w-full space-y-3">
+              <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">
                   <Sparkles className="w-3.5 h-3.5 text-accent-text" />
-                  <span>Rk Creation Studio</span>
+                  <span>Power Intelligence &amp; Studios</span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => onOpenStudio?.()}
-                  className="text-xs text-accent-text hover:underline cursor-pointer"
+                  onClick={() => setToolsMenuOpen(true)}
+                  className="text-xs font-medium text-accent-text hover:underline cursor-pointer"
                 >
-                  Open Studio &rarr;
+                  All Tools &rarr;
                 </button>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Deep Research Report */}
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-3 text-center hover:border-accent-line hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer"
+                  onClick={() => onOpenDeepResearch?.(draft.trim() || undefined)}
+                  className="group relative flex items-start gap-3.5 rounded-2xl border border-line bg-surface p-4 text-left hover:border-accent-line hover:bg-surface-raised transition cursor-pointer shadow-2xs"
                 >
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
-                    <FileSearch className="w-4 h-4" />
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400 shrink-0">
+                    <BookOpen className="w-5 h-5" />
                   </div>
-                  <span className="text-xs font-semibold text-ink-strong">Read File</span>
-                  <span className="text-[11px] text-ink-muted leading-tight">Any File Type</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-sm font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
+                        Deep Research Report
+                      </span>
+                      <span className="text-[10px] uppercase font-bold text-blue-600 dark:text-blue-400 bg-blue-500/15 px-1.5 py-0.5 rounded-md shrink-0">
+                        In-Depth
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-ink-muted leading-relaxed line-clamp-2">
+                      Detailed study on any topic with sources and citations synthesized into an organized report.
+                    </p>
+                  </div>
                 </button>
+
+                {/* Google Search Hub */}
+                <button
+                  type="button"
+                  onClick={() => onOpenGoogleSearch?.(draft.trim() || undefined)}
+                  className="group relative flex items-start gap-3.5 rounded-2xl border border-line bg-surface p-4 text-left hover:border-accent-line hover:bg-surface-raised transition cursor-pointer shadow-2xs"
+                >
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shrink-0">
+                    <Search className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-sm font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
+                        Google Search Hub
+                      </span>
+                      <span className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 px-1.5 py-0.5 rounded-md shrink-0">
+                        Live
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-ink-muted leading-relaxed line-clamp-2">
+                      Find real-time information from Google, Wikipedia summaries, and books.
+                    </p>
+                  </div>
+                </button>
+
+                {/* Files & Docs Studio */}
                 <button
                   type="button"
                   onClick={() => onOpenFiles?.("create", "xlsx")}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-3 text-center hover:border-accent-line hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer"
+                  className="group relative flex items-start gap-3.5 rounded-2xl border border-line bg-surface p-4 text-left hover:border-accent-line hover:bg-surface-raised transition cursor-pointer shadow-2xs"
                 >
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-500">
-                    <FileSpreadsheet className="w-4 h-4" />
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                    <FileSpreadsheet className="w-5 h-5" />
                   </div>
-                  <span className="text-xs font-semibold text-ink-strong">Excel &amp; Word</span>
-                  <span className="text-[11px] text-ink-muted leading-tight">XLSX, CSV, DOCX</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-sm font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
+                        Excel, Word &amp; PDF Studio
+                      </span>
+                      <span className="text-[10px] uppercase font-bold text-amber-600 dark:text-amber-400 bg-amber-500/15 px-1.5 py-0.5 rounded-md shrink-0">
+                        Free
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-ink-muted leading-relaxed line-clamp-2">
+                      Create and download custom spreadsheets, formatted Word docs, and clean PDFs.
+                    </p>
+                  </div>
                 </button>
+
+                {/* Pictures, Videos & Music */}
                 <button
                   type="button"
-                  onClick={() => onOpenStudio?.("image")}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-3 text-center hover:border-accent-line hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer"
+                  onClick={() => onOpenStudio?.()}
+                  className="group relative flex items-start gap-3.5 rounded-2xl border border-line bg-surface p-4 text-left hover:border-accent-line hover:bg-surface-raised transition cursor-pointer shadow-2xs"
                 >
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
-                    <ImageIcon className="w-4 h-4" />
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-500/15 text-purple-600 dark:text-purple-400 shrink-0">
+                    <Sparkles className="w-5 h-5" />
                   </div>
-                  <span className="text-xs font-semibold text-ink-strong">Create Image</span>
-                  <span className="text-[11px] text-ink-muted leading-tight">AI Artwork</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenStudio?.("video")}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-3 text-center hover:border-accent-line hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer"
-                >
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
-                    <Film className="w-4 h-4" />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-sm font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
+                        Pictures, Videos &amp; Music
+                      </span>
+                      <span className="text-[10px] uppercase font-bold text-purple-600 dark:text-purple-400 bg-purple-500/15 px-1.5 py-0.5 rounded-md shrink-0">
+                        Creative
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-ink-muted leading-relaxed line-clamp-2">
+                      Generate AI images, motion video concepts, and ambient background music.
+                    </p>
                   </div>
-                  <span className="text-xs font-semibold text-ink-strong">Create Video</span>
-                  <span className="text-[11px] text-ink-muted leading-tight">Motion Studio</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenStudio?.("pdf")}
-                  className="col-span-2 sm:col-span-1 flex flex-col items-center justify-center gap-1.5 rounded-xl border border-line bg-surface p-3 text-center hover:border-accent-line hover:bg-surface-hover active:scale-[0.98] transition cursor-pointer"
-                >
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
-                    <FileText className="w-4 h-4" />
-                  </div>
-                  <span className="text-xs font-semibold text-ink-strong">Create PDF</span>
-                  <span className="text-[11px] text-ink-muted leading-tight">Styled Export</span>
                 </button>
               </div>
             </div>
 
             {/* Starter Prompt Grid */}
-            <div className="mt-6 grid w-full grid-cols-1 sm:grid-cols-2 gap-3">
-              {STARTER_PROMPTS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() =>
-                    onSendMessage(item.prompt, [], item.personaId, item.useSearch)
-                  }
-                  className="group flex flex-col justify-between rounded-2xl border border-line bg-surface p-4 text-left hover:border-accent-line hover:bg-surface-raised/60 transition cursor-pointer"
-                >
-                  <div>
-                    <div className="text-sm font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
-                      {item.title}
+            <div className="mt-5 w-full space-y-2.5">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted px-1">
+                Curated Starters
+              </div>
+              <div className="grid w-full grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {STARTER_PROMPTS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() =>
+                      onSendMessage(item.prompt, [], item.personaId, item.useSearch)
+                    }
+                    className="group flex flex-col justify-between rounded-xl border border-line bg-surface p-3.5 text-left hover:border-accent-line hover:bg-surface-raised transition cursor-pointer shadow-2xs"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
+                        {item.title}
+                      </div>
+                      <p className="mt-1 text-[11px] text-ink-muted line-clamp-2">
+                        {item.subtitle}
+                      </p>
                     </div>
-                    <p className="mt-1 text-xs text-ink-muted">
-                      {item.subtitle}
-                    </p>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-4 w-full">
+              <AdsenseBanner placement="composer" />
             </div>
           </div>
         ) : (
@@ -1431,20 +1607,300 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                         )}
                       </div>
                     )}
+
+                    {/* Smart contextual follow-up suggestions */}
+                    {isLastAssistant && !isGenerating && msg.text && (
+                      <div className="pt-2.5 border-t border-line/60">
+                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted mb-2">
+                          <Sparkles className="w-3 h-3 text-accent-text" />
+                          <span>Suggested next steps</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSendMessage(
+                                "Please convert the key data, findings, and takeaways from the above answer into a clean Markdown table ready for Excel export.",
+                                []
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 py-1 text-xs text-ink-muted hover:border-accent-line hover:text-ink-strong hover:bg-surface-raised transition cursor-pointer shadow-2xs"
+                          >
+                            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                            <span>Make Excel Table</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenDeepResearch?.(thread?.title || "Research topic")
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 py-1 text-xs text-ink-muted hover:border-accent-line hover:text-ink-strong hover:bg-surface-raised transition cursor-pointer shadow-2xs"
+                          >
+                            <BookOpen className="w-3.5 h-3.5 text-accent-text shrink-0" />
+                            <span>Research Full Report</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSendMessage(
+                                "Can you explain the key takeaways in simpler terms with a clear real-world analogy?",
+                                []
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 py-1 text-xs text-ink-muted hover:border-accent-line hover:text-ink-strong hover:bg-surface-raised transition cursor-pointer shadow-2xs"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-accent-text shrink-0" />
+                            <span>Explain in Simpler Words</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadMessagePDF(msg)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 py-1 text-xs text-ink-muted hover:border-accent-line hover:text-ink-strong hover:bg-surface-raised transition cursor-pointer shadow-2xs"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                            <span>Download as PDF</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
             })}
             <div ref={bottomRef} />
+            <div className="pt-2">
+              <AdsenseBanner placement="composer" />
+            </div>
           </div>
         )}
       </main>
 
       {musicPlayerSlot}
 
-      {/* Bottom Composer */}
-      <footer className="composer-scrim shrink-0 px-3 sm:px-6 pt-2 pb-safe space-y-1">
-        <AdsenseBanner placement="composer" />
+      {/* Bottom Composer: Always visible at bottom like ChatGPT */}
+      <footer className="shrink-0 w-full z-20 pb-safe pt-1.5 composer-scrim px-3 sm:px-6">
+        {/* Floating Tools Menu Popover */}
+        {toolsMenuOpen && (
+          <div
+            ref={toolsMenuRef}
+            className="mx-auto max-w-3xl mb-2 rounded-2xl border border-line bg-surface p-3.5 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-150"
+          >
+            <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-line">
+              <div className="flex items-center gap-2">
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent-soft text-accent-text">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-semibold text-ink-strong">Rk Ai Tools &amp; Hub</h3>
+                  <p className="text-[11px] text-ink-muted">Instant tools, live web intelligence, docs &amp; media</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setToolsMenuOpen(false)}
+                aria-label="Close tools menu"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-hover hover:text-ink-strong cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {/* Category 1: Search & Intelligence */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted px-1">
+                  Search &amp; Research
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    onOpenDeepResearch?.(draft.trim() || undefined);
+                  }}
+                  className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left border border-line bg-surface-raised/40 hover:bg-surface-hover hover:border-accent-line transition cursor-pointer"
+                >
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-500/15 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5">
+                    <BookOpen className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-ink-strong flex items-center gap-1.5">
+                      <span>Deep Research Report</span>
+                      <span className="text-[9px] uppercase px-1 py-0.2 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 font-bold">In-Depth</span>
+                    </div>
+                    <div className="text-[11px] text-ink-muted line-clamp-1">Thorough study with sources &amp; citations</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    onOpenGoogleSearch?.(draft.trim() || undefined);
+                  }}
+                  className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left border border-line bg-surface-raised/40 hover:bg-surface-hover hover:border-accent-line transition cursor-pointer"
+                >
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5">
+                    <Search className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-ink-strong">Google Search Hub</div>
+                    <div className="text-[11px] text-ink-muted line-clamp-1">Live answers, Wikipedia &amp; books</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleSearch();
+                  }}
+                  className={`w-full flex items-start gap-2.5 p-2 rounded-xl text-left border transition cursor-pointer ${
+                    useSearch
+                      ? "border-emerald-500/30 bg-emerald-500/10"
+                      : "border-line bg-surface-raised/40 hover:bg-surface-hover"
+                  }`}
+                >
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5">
+                    <Globe className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-ink-strong flex items-center justify-between">
+                      <span>Live Web Search</span>
+                      <span className={`text-[10px] font-semibold ${useSearch ? "text-emerald-600 dark:text-emerald-400" : "text-ink-muted"}`}>
+                        {useSearch ? "ON" : "OFF"}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-ink-muted line-clamp-1">Search current facts, news &amp; prices</div>
+                  </div>
+                </button>
+              </div>
+
+              {/* Category 2: Documents & Files */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted px-1">
+                  Documents &amp; Files
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    onOpenFiles?.("create", "xlsx");
+                  }}
+                  className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left border border-line bg-surface-raised/40 hover:bg-surface-hover hover:border-accent-line transition cursor-pointer"
+                >
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5">
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-ink-strong">Excel &amp; Word Documents</div>
+                    <div className="text-[11px] text-ink-muted line-clamp-1">Create spreadsheets &amp; doc files free</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    handleComposerPDF();
+                  }}
+                  className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left border border-line bg-surface-raised/40 hover:bg-surface-hover hover:border-accent-line transition cursor-pointer"
+                >
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5">
+                    <FileText className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-ink-strong">PDF Document Download</div>
+                    <div className="text-[11px] text-ink-muted line-clamp-1">Export chat or create clean PDF</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left border border-line bg-surface-raised/40 hover:bg-surface-hover hover:border-accent-line transition cursor-pointer"
+                >
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5">
+                    <Paperclip className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-ink-strong">Attach &amp; Read File</div>
+                    <div className="text-[11px] text-ink-muted line-clamp-1">Excel, Word, CSV, PDF, Images</div>
+                  </div>
+                </button>
+              </div>
+
+              {/* Category 3: Tools & Creation */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted px-1">
+                  Tools &amp; Creation
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    onOpenEventsAlarms?.("alarms");
+                  }}
+                  className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left border border-line bg-surface-raised/40 hover:bg-surface-hover hover:border-accent-line transition cursor-pointer"
+                >
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5">
+                    <AlarmClock className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-ink-strong flex items-center justify-between">
+                      <span>Alarms &amp; Reminders</span>
+                      {activeAlarmCount > 0 && (
+                        <span className="text-[10px] font-bold text-accent-text bg-accent-soft px-1.5 py-0.2 rounded-full tabular-nums">
+                          {activeAlarmCount}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-ink-muted line-clamp-1">Set reminders with audio ringtones</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    onOpenBooking?.(detectBookingIntent(draft) ?? undefined);
+                  }}
+                  className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left border border-line bg-surface-raised/40 hover:bg-surface-hover hover:border-accent-line transition cursor-pointer"
+                >
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5">
+                    <Ticket className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-ink-strong">Travel &amp; Ticket Booking</div>
+                    <div className="text-[11px] text-ink-muted line-clamp-1">Trains, Buses, Flights &amp; Hotels</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    onOpenStudio?.();
+                  }}
+                  className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left border border-line bg-surface-raised/40 hover:bg-surface-hover hover:border-accent-line transition cursor-pointer"
+                >
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-500/15 text-purple-600 dark:text-purple-400 shrink-0 mt-0.5">
+                    <Sparkles className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-ink-strong">Picture, Video &amp; Music Studio</div>
+                    <div className="text-[11px] text-ink-muted line-clamp-1">Make AI art, motion clips &amp; music</div>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <form
           onSubmit={handleSubmit}
           className="mx-auto max-w-3xl rounded-2xl border border-line bg-surface shadow-sm focus-within:border-accent transition-colors"
@@ -1543,6 +1999,49 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             </div>
           )}
 
+          {/* Slash Commands Dropdown Preview */}
+          {draft.startsWith("/") && matchingCommands.length > 0 && (
+            <div className="px-3 pt-2.5 pb-2 border-b border-line bg-surface-raised/50">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted mb-1.5 flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-accent-text" />
+                <span>Quick Actions</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto py-0.5">
+                {matchingCommands.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.cmd}
+                      type="button"
+                      onClick={() => {
+                        if (
+                          item.cmd === "/excel" ||
+                          item.cmd === "/word" ||
+                          item.cmd === "/pdf" ||
+                          item.cmd === "/alarms" ||
+                          item.cmd === "/studio"
+                        ) {
+                          setDraft("");
+                          item.action();
+                        } else {
+                          setDraft(`${item.cmd} `);
+                          textareaRef.current?.focus();
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-ink hover:border-accent-line hover:text-accent-text transition cursor-pointer shadow-2xs"
+                    >
+                      <Icon className="w-3 h-3 text-accent-text shrink-0" />
+                      <span className="font-semibold text-ink-strong">{item.cmd}</span>
+                      <span className="text-ink-muted text-[11px] hidden sm:inline">
+                        · {item.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="relative">
             <textarea
               ref={textareaRef}
@@ -1558,11 +2057,11 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               }}
               placeholder={
                 isOnline
-                  ? `Message ${activePersona.name} or drop PDF, Excel, Word, Image...`
+                  ? "Ask anything, request an Excel sheet, or tap mic to speak..."
                   : "Offline — reconnect to send new prompts"
               }
               aria-label="Message input"
-              className={`w-full resize-none bg-transparent pl-4 pt-3.5 pb-2 text-[16.5px] leading-relaxed text-ink-strong placeholder:text-ink-muted focus:outline-none max-h-[180px] ${
+              className={`w-full resize-none bg-transparent pl-4 pt-3.5 pb-2 text-[16px] leading-relaxed text-ink-strong placeholder:text-ink-muted focus:outline-none max-h-[180px] ${
                 draft.length > 0 ? "pr-11" : "pr-4"
               }`}
             />
@@ -1579,8 +2078,9 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             )}
           </div>
 
+          {/* Primary Bottom Actions Bar */}
           <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0 flex-1 py-0.5">
+            <div className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto no-scrollbar py-0.5">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1591,35 +2091,48 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 }}
                 className="hidden"
               />
+
+              {/* Tools Button */}
+              <button
+                type="button"
+                onClick={() => setToolsMenuOpen((prev) => !prev)}
+                title="Explore all tools (Research Reports, Google Search, Excel & Docs, Alarms, Booking)"
+                aria-label="Explore all Rk Ai tools"
+                className={`min-h-[36px] px-2.5 flex items-center gap-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer shrink-0 ${
+                  toolsMenuOpen
+                    ? "bg-accent text-white border-accent shadow-xs"
+                    : "border-line bg-surface-raised text-ink-strong hover:bg-surface-hover hover:border-accent-line"
+                }`}
+              >
+                <Plus
+                  className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                    toolsMenuOpen ? "rotate-45" : ""
+                  }`}
+                />
+                <span>Tools</span>
+              </button>
+
+              {/* Attach File Button */}
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                title="Upload any file (Excel, Word, CSV, PDF, PPTX, ZIP, Image, Code) to read & explain"
-                aria-label="Upload any file to read and explain"
-                className="min-h-[38px] px-2.5 flex items-center justify-center gap-1.5 rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap shrink-0"
+                title="Attach any file (Excel, Word, CSV, PDF, Image, Code) to read & explain"
+                aria-label="Attach file"
+                className="min-h-[36px] px-2.5 flex items-center justify-center gap-1.5 rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer shrink-0"
               >
-                <Paperclip className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline text-xs font-medium">File</span>
+                <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline text-xs font-medium">Attach</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => onOpenFiles?.("create", "xlsx")}
-                title="Create, read & download Excel, Word, CSV, PDF & all files free"
-                aria-label="Open Files and Docs Studio"
-                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                <span>Files</span>
-              </button>
-
+              {/* Web Toggle Button */}
               <button
                 type="button"
                 onClick={onToggleSearch}
-                title="Toggle Live Real-Time Web Data"
-                className={`min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
+                title={useSearch ? "Live Web Search: ON" : "Turn ON Live Real-Time Web"}
+                aria-label="Toggle live web search"
+                className={`min-h-[36px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition cursor-pointer shrink-0 ${
                   useSearch
-                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 font-semibold"
+                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 font-semibold"
                     : "text-ink-muted hover:bg-surface-hover hover:text-ink-strong"
                 }`}
               >
@@ -1627,120 +2140,87 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 <span>Web</span>
               </button>
 
+              {/* Deep Research Quick Shortcut */}
               <button
                 type="button"
-                onClick={() => onOpenGoogleSearch?.(draft.trim() || undefined)}
-                title="Search anything on Google in app"
-                aria-label="Search anything on Google"
-                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => onOpenDeepResearch?.(draft.trim() || undefined)}
+                title="Deep Research Report: Thorough study with web sources & citations"
+                aria-label="Open Deep Research Report"
+                className="min-h-[36px] hidden sm:flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-accent-text transition cursor-pointer shrink-0"
               >
-                <Search className="w-3.5 h-3.5 text-accent-text shrink-0" />
-                <span>Google</span>
+                <BookOpen className="w-3.5 h-3.5 text-accent-text shrink-0" />
+                <span>Research</span>
               </button>
 
+              {/* Files Quick Shortcut */}
               <button
                 type="button"
-                onClick={() => onOpenEventsAlarms?.("alarms")}
-                title="Open Events & Alarms Window"
-                aria-label="Open Events & Alarms Window"
-                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => onOpenFiles?.("create", "xlsx")}
+                title="Excel, Word & PDF Studio: Create spreadsheets & documents free"
+                aria-label="Open Files and Docs Studio"
+                className="min-h-[36px] hidden md:flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer shrink-0"
               >
-                <AlarmClock className="w-3.5 h-3.5 text-accent-text shrink-0" />
-                <span>Alarms</span>
-                {activeAlarmCount > 0 && (
-                  <span className="text-[11px] font-semibold text-accent-text tabular-nums">
-                    {activeAlarmCount}
-                  </span>
-                )}
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                <span>Docs</span>
               </button>
+            </div>
 
-              <button
-                type="button"
-                onClick={() => onOpenBooking?.(detectBookingIntent(draft) ?? undefined)}
-                title="Booking: Railways, Bus, Flights & Hotels"
-                aria-label="Open Booking Window"
-                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Ticket className="w-3.5 h-3.5 text-accent-text shrink-0" />
-                <span>Booking</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onToggleMcp}
-                title="Toggle MCP Server tools in chat"
-                aria-label="Toggle MCP Server tools"
-                className={`min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
-                  useMcp
-                    ? "bg-accent-soft text-accent-text border border-accent-line font-semibold"
-                    : "text-ink-muted hover:bg-surface-hover hover:text-ink-strong"
-                }`}
-              >
-                <Plug className="w-3.5 h-3.5 shrink-0" />
-                <span>MCP</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleComposerPDF}
-                title="Create a PDF document or download current chat as PDF"
-                className="min-h-[38px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <FileText className="w-3.5 h-3.5 text-accent-text shrink-0" />
-                <span>PDF</span>
-              </button>
-
+            {/* Right Controls: Model Selector + Voice + Send */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Segmented Model Switcher */}
               <div
                 role="group"
-                aria-label="Model speed and depth"
-                className="flex items-center rounded-xl bg-surface-raised p-0.5 shrink-0 ml-0.5"
+                aria-label="Model speed and reasoning depth"
+                className="flex items-center rounded-xl bg-surface-raised p-0.5 border border-line shrink-0"
               >
                 <button
                   type="button"
                   onClick={() => onChangeModel("gemini-3.5-flash-lite")}
-                  className={`min-h-[32px] rounded-lg px-2.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                  title="Quick: Fast everyday answers"
+                  className={`min-h-[30px] rounded-lg px-2.5 text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
                     activeModel === "gemini-3.5-flash-lite"
-                      ? "bg-surface text-ink-strong shadow-xs"
+                      ? "bg-surface text-ink-strong shadow-xs font-semibold"
                       : "text-ink-muted hover:text-ink-strong"
                   }`}
                 >
-                  Lite
+                  Quick
                 </button>
                 <button
                   type="button"
                   onClick={() => onChangeModel("gemini-helium")}
-                  className={`min-h-[32px] rounded-lg px-2.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                  title="Balanced: Smart reasoning for most tasks"
+                  className={`min-h-[30px] rounded-lg px-2.5 text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
                     activeModel === "gemini-helium"
-                      ? "bg-surface text-ink-strong shadow-xs"
+                      ? "bg-surface text-ink-strong shadow-xs font-semibold"
                       : "text-ink-muted hover:text-ink-strong"
                   }`}
                 >
-                  Fast
+                  Balanced
                 </button>
                 <button
                   type="button"
                   onClick={() => onChangeModel("gemini-4-hydrogen")}
-                  className={`min-h-[32px] rounded-lg px-2.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                  title="Deep: In-depth problem solving & analysis"
+                  className={`min-h-[30px] rounded-lg px-2.5 text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
                     activeModel === "gemini-4-hydrogen"
-                      ? "bg-surface text-ink-strong shadow-xs"
+                      ? "bg-surface text-ink-strong shadow-xs font-semibold"
                       : "text-ink-muted hover:text-ink-strong"
                   }`}
                 >
-                  Pro
+                  Deep
                 </button>
               </div>
-            </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Voice input */}
               {speechSupported && (
                 <button
                   type="button"
                   onClick={toggleSpeech}
                   title={isListening ? "Stop voice input" : "Voice input"}
                   aria-label={isListening ? "Stop voice input" : "Start voice input"}
-                  className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl transition cursor-pointer ${
+                  className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl transition cursor-pointer ${
                     isListening
-                      ? "bg-rose-500 text-white"
+                      ? "bg-rose-500 text-white animate-pulse"
                       : "text-ink-muted hover:bg-surface-hover hover:text-ink-strong"
                   }`}
                 >
@@ -1752,21 +2232,22 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 </button>
               )}
 
+              {/* Send or Stop Button */}
               {isGenerating ? (
                 <button
                   type="button"
                   onClick={onStopGenerating}
                   aria-label="Stop generating"
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-ink-strong text-canvas hover:opacity-90 transition cursor-pointer"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-ink-strong text-canvas hover:opacity-90 transition cursor-pointer"
                 >
-                  <Square className="w-4 h-4 fill-current" />
+                  <Square className="w-3.5 h-3.5 fill-current" />
                 </button>
               ) : (
                 <button
                   type="submit"
                   disabled={(!draft.trim() && attachments.length === 0) || !isOnline}
                   aria-label="Send message"
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-accent text-white hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.97] transition cursor-pointer"
+                  className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-accent text-white hover:bg-accent-hover disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.97] transition cursor-pointer shadow-xs"
                 >
                   <ArrowUp className="w-4 h-4" />
                 </button>
