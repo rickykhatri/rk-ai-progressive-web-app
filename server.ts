@@ -244,13 +244,14 @@ async function startServer() {
   });
 
   app.post("/api/google-search", async (req: Request, res: Response) => {
-    const { query } = (req.body ?? {}) as { query?: unknown };
+    const { query, page } = (req.body ?? {}) as { query?: unknown; page?: unknown };
     if (typeof query !== "string" || !query.trim()) {
       res.status(400).json({ error: "Missing search query." });
       return;
     }
+    const pageNum = typeof page === "number" && Number.isFinite(page) ? page : 1;
     try {
-      const results = await runBrowserStyleSearch(query.slice(0, 300));
+      const results = await runBrowserStyleSearch(query.slice(0, 300), pageNum);
       res.json(results);
     } catch (err) {
       res.status(500).json({
@@ -1264,7 +1265,7 @@ async function startServer() {
     };
 
     const LIVE_INFO_REGEX =
-      /\b(horoscope|rashifal|zodiac|astrolog\w*|transits?|mercury retrograde|moon phase|full moon|new moon|panchang|muhurat|tithi|tarot|weather|temperature|forecast|rain|aqi|news|headlines?|latest|breaking|trending|score|cricket|football|ipl|fifa|match|winner|standings|election|stock|share price|bitcoin|crypto|btc|eth|gold price|silver price|exchange rate|usd to|inr to|today'?s|tonight|right now|this week|this month|currently|movies? in theaters?|release date|holiday|festival|who won|current (president|pm|prime minister|ceo)|facebook|twitter|x\.com|linkedin|instagram|tiktok|threads|reddit|github|quora|pinterest|youtube|social\s*(?:media|profile|network|account|platform)|global\s*network|profile|followers)\b|https?:\/\/|@[a-z0-9._-]{2,35}/i;
+      /\b(horoscope|rashifal|zodiac|astrolog\w*|transits?|mercury retrograde|moon phase|full moon|new moon|panchang|muhurat|tithi|tarot|weather|temperature|forecast|rain|aqi|news|headlines?|latest|breaking|trending|score|cricket|football|ipl|fifa|match|winner|standings|election|stock|share price|bitcoin|crypto|btc|eth|gold price|silver price|exchange rate|usd to|inr to|eur to|convert|define|definition|meaning of|where is|directions?|map|place|restaurant|hotel|book|novel|author|paper|research|journal|scholar|study|tutorial|video|trailer|today'?s|tonight|right now|this week|this month|currently|movies? in theaters?|release date|holiday|festival|who won|current (president|pm|prime minister|ceo)|facebook|twitter|x\.com|linkedin|instagram|tiktok|threads|reddit|github|quora|pinterest|youtube|social\s*(?:media|profile|network|account|platform)|global\s*network|profile|followers)\b|https?:\/\/|@[a-z0-9._-]{2,35}/i;
 
     const ASTROLOGY_REGEX =
       /\b(horoscope|rashifal|zodiac|astrolog\w*|transits?|mercury retrograde|moon phase|full moon|new moon|tarot|aries|taurus|gemini|cancer|leo|virgo|libra|scorpio|sagittarius|capricorn|aquarius|pisces|sun sign|moon sign|rising sign|natal chart|birth chart)\b/i;
@@ -1374,7 +1375,7 @@ async function startServer() {
         `Current user date and time: ${safeLocalDateTime} (Timezone: ${safeTimeZone}).`,
         "Always use this exact current date, day of week, time, and timezone when answering questions about today, tomorrow, yesterday, the current time, or the current year. Never say you do not have access to a live clock or tell the user to check their device settings for the date or time.",
         searchGuidance,
-        "You automatically search the global web and public social networks (Facebook, X/Twitter, LinkedIn, Instagram, YouTube, Reddit, GitHub, TikTok, Threads, Wikipedia, DuckDuckGo) and can help with anything the user types—profiles, companies, public figures, links, facts, live information, recommendations, tutorials, math, coding, travel, emails, and everyday tasks. When presenting social/global profile details, organize findings clearly by platform with verified public links, bios, and handles from the search context; if a platform hides private or login-gated details, honestly note what is restricted while presenting all verified public details found.",
+        "You automatically search the global web (organic web results, YouTube videos, images, news, Wikipedia, DuckDuckGo, Places/Maps, Books, Research Papers/Scholar, Dictionary definitions, Calculator, Unit Conversions, Live Weather, Forex, Crypto) and public social networks (Facebook, X/Twitter, LinkedIn, Instagram, YouTube, Reddit, GitHub, TikTok, Threads, Bluesky, Mastodon) to deliver everything Google can search and show. Present clear, well-organized answers with verified links, numbers, bios, and facts directly from the search context. If a social platform hides private or login-gated details, honestly note what is restricted while presenting all verified public details found.",
         "File Creation & Downloads: Rk Ai has built-in free file export buttons right below every message (Excel .xlsx, CSV .csv, Word .docx, PDF .pdf, and per-code-block .ext downloads). Whenever the user asks you to create an Excel sheet, CSV, Word document, PDF, JSON, HTML, script, or any file: NEVER say you cannot generate downloadable files. Instead: (1) For Excel or CSV, output a clean Markdown table (| Header | ... |) with complete realistic rows; (2) For Word or PDF documents, output a cleanly structured document with # headings, bullets, and tables; (3) For JSON, HTML, XML, SQL, Python, YAML, or other files, output the complete file inside a fenced code block with its language tag (e.g. ```json, ```html, ```python, ```csv). Mention briefly that they can click the download buttons right below your reply.",
         "Respond clearly using clean Markdown formatting when helpful (concise headings, bullet points, tables, and fenced code blocks with language identifiers).",
         customInstruction ? `Active Assistant Persona Instructions:\n${customInstruction}` : "",

@@ -1,22 +1,37 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ArrowLeftRight,
+  BookOpen,
+  Calculator,
   ChevronDown,
   ChevronUp,
+  CloudSun,
   ExternalLink,
   Globe,
+  GraduationCap,
   Image as ImageIcon,
   Loader2,
+  MapPin,
   Mic,
   MicOff,
   Newspaper,
+  Play,
   Search,
   Sparkles,
+  TrendingUp,
   Users,
+  Video,
+  Volume2,
   X,
 } from "lucide-react";
 import { useSpeechInput } from "../hooks/useSpeechInput";
 import { useInAppBrowser } from "./InAppBrowserModal";
-import type { BrowserSearchResponse, ImageSearchResult } from "../utils/webSearchEngine";
+import type { InstantAnswerCard } from "../utils/instantAnswers";
+import type {
+  BrowserSearchResponse,
+  ImageSearchResult,
+  VideoSearchResult,
+} from "../utils/webSearchEngine";
 
 interface GoogleSearchModalProps {
   isOpen: boolean;
@@ -25,7 +40,206 @@ interface GoogleSearchModalProps {
   initialQuery?: string;
 }
 
-type SearchTab = "all" | "social" | "news" | "images" | "ai";
+type SearchTab =
+  | "all"
+  | "videos"
+  | "images"
+  | "news"
+  | "social"
+  | "places"
+  | "books"
+  | "scholar"
+  | "ai";
+
+const InstantAnswerWidget: React.FC<{
+  card: InstantAnswerCard;
+  onOpenLink: (url: string, title?: string) => void;
+}> = ({ card, onOpenLink }) => {
+  const playWordAudio = (url: string) => {
+    try {
+      const audio = new Audio(url);
+      void audio.play();
+    } catch {
+      // ignore playback error
+    }
+  };
+
+  if (card.kind === "calculator") {
+    return (
+      <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5 shadow-2xs">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-accent-text mb-2">
+          <Calculator className="w-3.5 h-3.5" />
+          <span>{card.title}</span>
+        </div>
+        <div className="text-xs text-ink-muted font-mono">{card.expression} =</div>
+        <div className="text-2xl sm:text-3xl font-bold text-ink-strong mt-1 font-mono tracking-tight">
+          {card.result}
+        </div>
+      </div>
+    );
+  }
+
+  if (card.kind === "unit") {
+    return (
+      <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5 shadow-2xs">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-accent-text mb-2">
+          <ArrowLeftRight className="w-3.5 h-3.5" />
+          <span>{card.title}</span>
+        </div>
+        <div className="flex flex-wrap items-baseline gap-2.5">
+          <span className="text-lg font-medium text-ink-muted">{card.inputLabel}</span>
+          <span className="text-sm text-ink-muted">=</span>
+          <span className="text-2xl sm:text-3xl font-bold text-ink-strong">{card.outputLabel}</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (card.kind === "dictionary") {
+    return (
+      <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5 shadow-2xs space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h3 className="text-2xl font-bold text-ink-strong capitalize">{card.word}</h3>
+            {card.phonetic && <span className="text-sm text-ink-muted">{card.phonetic}</span>}
+            {card.audioUrl && (
+              <button
+                type="button"
+                onClick={() => playWordAudio(card.audioUrl!)}
+                aria-label={`Pronounce ${card.word}`}
+                className="p-1.5 rounded-full border border-line bg-surface-raised hover:bg-surface-hover text-accent-text cursor-pointer"
+              >
+                <Volume2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+          <span className="text-xs font-medium text-ink-muted">Dictionary</span>
+        </div>
+        <div className="space-y-2">
+          {card.meanings.map((m, idx) => (
+            <div key={`${m.partOfSpeech}-${idx}`} className="text-sm">
+              <span className="italic text-accent-text font-medium mr-2">{m.partOfSpeech}</span>
+              <span className="text-ink-strong">{m.definition}</span>
+              {m.example && (
+                <p className="text-xs text-ink-muted mt-0.5 italic">&ldquo;{m.example}&rdquo;</p>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (card.kind === "weather") {
+    return (
+      <div className="rounded-2xl border border-sky-500/30 bg-sky-500/5 p-4 sm:p-5 shadow-2xs flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-500">
+            <CloudSun className="w-7 h-7" />
+          </div>
+          <div>
+            <div className="text-3xl font-bold text-ink-strong leading-none">
+              {card.tempC}°C{" "}
+              <span className="text-base font-medium text-ink-muted">({card.tempF}°F)</span>
+            </div>
+            <div className="text-sm font-medium text-ink mt-1">{card.condition}</div>
+          </div>
+        </div>
+        <div className="text-left sm:text-right">
+          <div className="text-sm font-semibold text-ink-strong">{card.location}</div>
+          <div className="text-xs text-ink-muted mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 sm:justify-end">
+            {card.feelsLikeC !== undefined && <span>Feels {card.feelsLikeC}°C</span>}
+            {card.humidity !== undefined && <span>Humidity {card.humidity}%</span>}
+            {card.windKmh !== undefined && <span>Wind {card.windKmh} km/h</span>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (card.kind === "currency") {
+    return (
+      <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4 sm:p-5 shadow-2xs space-y-2.5">
+        <div className="flex items-center justify-between gap-2 text-xs text-ink-muted">
+          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+            Live Currency Exchange
+          </span>
+          <span>{card.updatedDate}</span>
+        </div>
+        <div>
+          <div className="text-sm text-ink-muted">
+            {card.amount.toLocaleString()} {card.from} equals
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold text-ink-strong mt-0.5">
+            {card.converted.toLocaleString(undefined, { maximumFractionDigits: 2 })} {card.to}
+          </div>
+          <div className="text-xs text-ink-muted mt-1">
+            1 {card.from} = {card.rate.toFixed(4)} {card.to}
+          </div>
+        </div>
+        {card.topRates.length > 0 && (
+          <div className="flex flex-wrap gap-x-4 gap-y-1 pt-2 border-t border-emerald-500/15 text-xs text-ink">
+            {card.topRates.map((r) => (
+              <span key={r.code}>
+                <span className="text-ink-muted">{r.code}:</span>{" "}
+                <strong className="text-ink-strong">{r.value}</strong>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-2xl border border-line bg-surface p-4 shadow-2xs space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+          <TrendingUp className="w-3.5 h-3.5" />
+          <span>{card.title}</span>
+        </div>
+        <a
+          href={card.sourceUrl}
+          onClick={(e) => {
+            e.preventDefault();
+            onOpenLink(card.sourceUrl, "CoinGecko Crypto Markets");
+          }}
+          className="text-xs text-accent-text hover:underline cursor-pointer"
+        >
+          CoinGecko ↗
+        </a>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+        {card.items.map((c) => {
+          const isUp = (c.change24h ?? 0) >= 0;
+          return (
+            <div key={c.symbol} className="rounded-xl border border-line bg-surface-raised p-2.5">
+              <div className="flex items-center justify-between gap-1 text-xs">
+                <span className="font-semibold text-ink-strong">{c.symbol}</span>
+                {typeof c.change24h === "number" && (
+                  <span
+                    className={`font-medium ${
+                      isUp ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500"
+                    }`}
+                  >
+                    {isUp ? "+" : ""}
+                    {c.change24h.toFixed(2)}%
+                  </span>
+                )}
+              </div>
+              <div className="text-sm font-bold text-ink-strong mt-1">
+                ${c.usd.toLocaleString()}
+              </div>
+              {typeof c.inr === "number" && (
+                <div className="text-[11px] text-ink-muted">₹{c.inr.toLocaleString()}</div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
 
 export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
   isOpen,
@@ -41,6 +255,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
   const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(-1);
 
   const [isSearching, setIsSearching] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [searchData, setSearchData] = useState<BrowserSearchResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,6 +263,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
   const [aiLoading, setAiLoading] = useState(false);
   const [showAiOverview, setShowAiOverview] = useState(true);
   const [selectedImage, setSelectedImage] = useState<ImageSearchResult | null>(null);
+  const [activeVideo, setActiveVideo] = useState<VideoSearchResult | null>(null);
 
   const suggestAbortRef = useRef<AbortController | null>(null);
   const aiAbortRef = useRef<AbortController | null>(null);
@@ -76,17 +292,17 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
     setIsSearching(true);
     setError(null);
     setSelectedImage(null);
+    setActiveVideo(null);
     setAiOverview("");
 
     aiAbortRef.current?.abort();
     const aiController = new AbortController();
     aiAbortRef.current = aiController;
 
-    // 1. Instant Browser-Style SERP results (Web, News, Images, Knowledge Panel, Related)
     const serpPromise = fetch("/api/google-search", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query: trimmed }),
+      body: JSON.stringify({ query: trimmed, page: 1 }),
     })
       .then(async (res) => {
         if (!res.ok) {
@@ -105,7 +321,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
         setIsSearching(false);
       });
 
-    // 2. Non-blocking AI Overview stream in parallel
+    // Non-blocking AI Overview stream in parallel
     setAiLoading(true);
     void (async () => {
       try {
@@ -162,6 +378,36 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
     await serpPromise;
   };
 
+  const loadMoreWebResults = async () => {
+    if (!searchData || !searchData.hasMoreWeb || isLoadingMore) return;
+    setIsLoadingMore(true);
+    try {
+      const nextPage = searchData.page + 1;
+      const res = await fetch("/api/google-search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: searchData.query, page: nextPage }),
+      });
+      if (!res.ok) return;
+      const more = (await res.json()) as BrowserSearchResponse;
+      setSearchData((prev) => {
+        if (!prev) return prev;
+        const existing = new Set(prev.webResults.map((w) => w.url));
+        const uniqueNew = more.webResults.filter((w) => !existing.has(w.url));
+        return {
+          ...prev,
+          page: nextPage,
+          hasMoreWeb: more.hasMoreWeb && uniqueNew.length > 0,
+          webResults: [...prev.webResults, ...uniqueNew],
+        };
+      });
+    } catch {
+      // ignore pagination failure
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
   useEffect(() => {
     if (isOpen) {
       if (initialQuery.trim()) {
@@ -174,6 +420,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
       aiAbortRef.current?.abort();
       suggestAbortRef.current?.abort();
       stopSpeech();
+      setActiveVideo(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialQuery]);
@@ -189,7 +436,6 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen, showSuggestions, onClose]);
 
-  // Live Google Autocomplete Suggestions
   useEffect(() => {
     if (!isOpen || !showSuggestions) return;
     const trimmed = query.trim();
@@ -247,6 +493,46 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
     searchData?.query || query.trim()
   )}`;
 
+  const tabs: Array<{ id: SearchTab; label: string; icon: React.ReactNode }> = [
+    { id: "all", label: "All", icon: <Search className="w-3.5 h-3.5" /> },
+    {
+      id: "videos",
+      label: `Videos${searchData?.videoResults?.length ? ` (${searchData.videoResults.length})` : ""}`,
+      icon: <Video className="w-3.5 h-3.5" />,
+    },
+    {
+      id: "images",
+      label: `Images${searchData?.imageResults?.length ? ` (${searchData.imageResults.length})` : ""}`,
+      icon: <ImageIcon className="w-3.5 h-3.5" />,
+    },
+    {
+      id: "news",
+      label: `News${searchData?.newsResults?.length ? ` (${searchData.newsResults.length})` : ""}`,
+      icon: <Newspaper className="w-3.5 h-3.5" />,
+    },
+    {
+      id: "social",
+      label: `Social${searchData?.socialResults?.length ? ` (${searchData.socialResults.length})` : ""}`,
+      icon: <Users className="w-3.5 h-3.5" />,
+    },
+    {
+      id: "places",
+      label: `Places${searchData?.placeResults?.length ? ` (${searchData.placeResults.length})` : ""}`,
+      icon: <MapPin className="w-3.5 h-3.5" />,
+    },
+    {
+      id: "books",
+      label: `Books${searchData?.bookResults?.length ? ` (${searchData.bookResults.length})` : ""}`,
+      icon: <BookOpen className="w-3.5 h-3.5" />,
+    },
+    {
+      id: "scholar",
+      label: `Scholar${searchData?.scholarResults?.length ? ` (${searchData.scholarResults.length})` : ""}`,
+      icon: <GraduationCap className="w-3.5 h-3.5" />,
+    },
+    { id: "ai", label: "AI Overview", icon: <Sparkles className="w-3.5 h-3.5" /> },
+  ];
+
   return (
     <div
       onClick={(e) => {
@@ -257,8 +543,8 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
       aria-modal="true"
       aria-labelledby="google-search-title"
     >
-      <div className="flex flex-col w-full max-w-4xl h-[92vh] sm:h-[88vh] rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden">
-        {/* Top Browser-Like Google Search Header */}
+      <div className="flex flex-col w-full max-w-5xl h-[92vh] sm:h-[88vh] rounded-2xl border border-line bg-surface shadow-2xl overflow-hidden">
+        {/* Header */}
         <div className="border-b border-line bg-surface-raised px-4 sm:px-5 pt-3.5 pb-0">
           <div className="flex items-center justify-between gap-3 mb-3">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -269,7 +555,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                 id="google-search-title"
                 className="font-display text-sm sm:text-base font-semibold text-ink-strong truncate"
               >
-                Google Web Search
+                Global Web Search
               </h2>
             </div>
 
@@ -290,7 +576,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Close Google Search"
+                aria-label="Close Web Search"
                 className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink-strong cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -298,7 +584,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
             </div>
           </div>
 
-          {/* Search Bar + Autocomplete Dropdown */}
+          {/* Search Input */}
           <form onSubmit={handleSubmit} className="relative flex items-center gap-2">
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-muted" />
@@ -316,9 +602,9 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                 placeholder={
                   isListening
                     ? "Listening... speak your search"
-                    : "Search Google or type a question..."
+                    : "Search web, videos, images, places, books, math, weather, social..."
                 }
-                aria-label="Search Google"
+                aria-label="Search the web"
                 className="w-full min-h-[44px] rounded-full border border-line bg-surface pl-10 pr-20 text-sm text-ink-strong placeholder:text-ink-muted shadow-2xs focus:border-accent focus:outline-none"
               />
               <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
@@ -360,11 +646,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                       : "text-ink-muted hover:bg-surface-hover hover:text-accent-text"
                   }`}
                 >
-                  {isListening ? (
-                    <MicOff className="w-4 h-4" />
-                  ) : (
-                    <Mic className="w-4 h-4" />
-                  )}
+                  {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                 </button>
               </div>
 
@@ -405,36 +687,16 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
             </button>
           </form>
 
-          {/* Google Search Tabs: All | Social | News | Images | AI Overview */}
+          {/* Vertical Search Tabs */}
           <div className="flex items-center gap-1 mt-3 overflow-x-auto no-scrollbar">
-            {(
-              [
-                { id: "all", label: "All", icon: <Search className="w-3.5 h-3.5" /> },
-                {
-                  id: "social",
-                  label: `Social${searchData?.socialResults?.length ? ` (${searchData.socialResults.length})` : ""}`,
-                  icon: <Users className="w-3.5 h-3.5" />,
-                },
-                {
-                  id: "news",
-                  label: `News${searchData?.newsResults.length ? ` (${searchData.newsResults.length})` : ""}`,
-                  icon: <Newspaper className="w-3.5 h-3.5" />,
-                },
-                {
-                  id: "images",
-                  label: `Images${searchData?.imageResults.length ? ` (${searchData.imageResults.length})` : ""}`,
-                  icon: <ImageIcon className="w-3.5 h-3.5" />,
-                },
-                { id: "ai", label: "AI Overview", icon: <Sparkles className="w-3.5 h-3.5" /> },
-              ] as Array<{ id: SearchTab; label: string; icon: React.ReactNode }>
-            ).map((tab) => {
+            {tabs.map((tab) => {
               const selected = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium border-b-2 transition cursor-pointer whitespace-nowrap ${
+                  className={`flex items-center gap-1.5 px-3 py-2.5 text-xs font-medium border-b-2 transition cursor-pointer whitespace-nowrap ${
                     selected
                       ? "border-accent text-accent-text font-semibold"
                       : "border-transparent text-ink-muted hover:text-ink-strong"
@@ -448,7 +710,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
           </div>
         </div>
 
-        {/* Search Results Body */}
+        {/* Body */}
         <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-5 bg-canvas/30">
           {error && (
             <div className="rounded-xl bg-rose-500/10 border border-rose-500/20 p-4 text-sm text-rose-600 dark:text-rose-400">
@@ -460,7 +722,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
             <div className="space-y-3 py-4">
               <div className="flex items-center gap-2 text-xs text-ink-muted">
                 <Loader2 className="w-4 h-4 animate-spin text-accent-text" />
-                <span>Searching live web results...</span>
+                <span>Searching web, videos, images, news, social, places &amp; more...</span>
               </div>
               {[1, 2, 3, 4].map((n) => (
                 <div
@@ -475,20 +737,15 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
             </div>
           )}
 
-          {/* ALL TAB (Real Browser SERP Layout) */}
+          {/* ALL TAB */}
           {activeTab === "all" && searchData && (
             <div className="space-y-5">
-              {/* Instant Live Weather/Crypto/Forex Box */}
-              {searchData.liveAnswerBox && (
-                <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/5 p-4 text-sm text-ink-strong whitespace-pre-wrap">
-                  <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 mb-1">
-                    Live answer
-                  </div>
-                  {searchData.liveAnswerBox}
-                </div>
+              {/* Zero-Click Instant Answer Card */}
+              {searchData.instantAnswer && (
+                <InstantAnswerWidget card={searchData.instantAnswer} onOpenLink={openLink} />
               )}
 
-              {/* Compact AI Overview Card (mirrors Google Search AI Overview) */}
+              {/* AI Overview */}
               {(aiLoading || aiOverview) && (
                 <div className="rounded-2xl border border-accent-line bg-surface p-4 shadow-2xs">
                   <div className="flex items-center justify-between gap-2">
@@ -546,9 +803,7 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                                 (e.currentTarget as HTMLImageElement).style.display = "none";
                               }}
                             />
-                            <span className="font-medium text-ink truncate">
-                              {item.hostname}
-                            </span>
+                            <span className="font-medium text-ink truncate">{item.hostname}</span>
                             <span aria-hidden="true">·</span>
                             <span className="truncate opacity-80">{item.displayUrl}</span>
                           </div>
@@ -576,60 +831,193 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                         href={googleExternalUrl}
                         onClick={(e) => {
                           e.preventDefault();
-                          openLink(googleExternalUrl, `Google: ${searchData?.query || query.trim()}`);
+                          openLink(googleExternalUrl, `Google: ${searchData.query}`);
                         }}
                         className="text-accent-text underline cursor-pointer"
                       >
                         Google.com
                       </a>{" "}
-                      tab.
+                      page.
+                    </div>
+                  )}
+
+                  {/* Quick Video Strip inside All Tab */}
+                  {searchData.videoResults.length > 0 && (
+                    <div className="pt-2 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-ink-muted flex items-center gap-1.5">
+                          <Video className="w-3.5 h-3.5" />
+                          Videos
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("videos")}
+                          className="text-xs font-medium text-accent-text hover:underline cursor-pointer"
+                        >
+                          See all videos &rarr;
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {searchData.videoResults.slice(0, 3).map((vid) => (
+                          <button
+                            key={vid.youtubeId}
+                            type="button"
+                            onClick={() => {
+                              setActiveVideo(vid);
+                              setActiveTab("videos");
+                            }}
+                            className="group rounded-xl border border-line bg-surface overflow-hidden text-left hover:border-accent-line transition cursor-pointer"
+                          >
+                            <div className="relative aspect-video bg-black">
+                              <img
+                                src={vid.thumbUrl}
+                                alt={vid.title}
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover group-hover:opacity-90 transition"
+                              />
+                              <div className="absolute inset-0 flex items-center justify-center bg-black/25">
+                                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/75 text-white">
+                                  <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
+                                </span>
+                              </div>
+                              {vid.duration && (
+                                <span className="absolute bottom-1.5 right-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                                  {vid.duration}
+                                </span>
+                              )}
+                            </div>
+                            <div className="p-2">
+                              <div className="text-xs font-medium text-ink-strong line-clamp-2 leading-snug">
+                                {vid.title}
+                              </div>
+                              <div className="text-[11px] text-ink-muted truncate mt-0.5">
+                                {vid.channel}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Load More Web Results */}
+                  {searchData.hasMoreWeb && (
+                    <div className="pt-2 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => void loadMoreWebResults()}
+                        disabled={isLoadingMore}
+                        className="min-h-[40px] px-6 rounded-full border border-line bg-surface text-xs font-semibold text-ink-strong hover:border-accent-line hover:bg-surface-hover transition disabled:opacity-50 cursor-pointer inline-flex items-center gap-2"
+                      >
+                        {isLoadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>{isLoadingMore ? "Loading more..." : "More web results"}</span>
+                      </button>
                     </div>
                   )}
                 </div>
 
-                {/* Knowledge Panel Sidebar */}
-                {searchData.knowledgeCard && (
-                  <aside className="rounded-2xl border border-line bg-surface p-4 space-y-3">
-                    {searchData.knowledgeCard.imageUrl && (
-                      <img
-                        src={searchData.knowledgeCard.imageUrl}
-                        alt={searchData.knowledgeCard.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full max-h-44 object-cover rounded-xl border border-line"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).style.display = "none";
-                        }}
-                      />
-                    )}
-                    <div>
-                      <div className="text-xs font-medium text-ink-muted">
-                        Knowledge panel · {searchData.knowledgeCard.sourceLabel}
+                {/* Right Sidebar: Knowledge Panel + Quick Images Preview */}
+                <div className="space-y-4">
+                  {searchData.knowledgeCard && (
+                    <aside className="rounded-2xl border border-line bg-surface p-4 space-y-3">
+                      {searchData.knowledgeCard.imageUrl && (
+                        <img
+                          src={searchData.knowledgeCard.imageUrl}
+                          alt={searchData.knowledgeCard.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full max-h-44 object-cover rounded-xl border border-line"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).style.display = "none";
+                          }}
+                        />
+                      )}
+                      <div>
+                        <div className="text-xs font-medium text-ink-muted">
+                          Knowledge panel · {searchData.knowledgeCard.sourceLabel}
+                        </div>
+                        <h3 className="text-base font-bold text-ink-strong mt-0.5">
+                          {searchData.knowledgeCard.title}
+                        </h3>
+                        <p className="text-xs text-ink leading-relaxed mt-2 line-clamp-6">
+                          {searchData.knowledgeCard.description}
+                        </p>
                       </div>
-                      <h3 className="text-base font-bold text-ink-strong mt-0.5">
-                        {searchData.knowledgeCard.title}
-                      </h3>
-                      <p className="text-xs text-ink leading-relaxed mt-2 line-clamp-6">
-                        {searchData.knowledgeCard.description}
-                      </p>
+                      <a
+                        href={searchData.knowledgeCard.url}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          openLink(searchData.knowledgeCard!.url, searchData.knowledgeCard!.title);
+                        }}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-accent-text hover:underline cursor-pointer"
+                      >
+                        <span>Read more on Wikipedia</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </aside>
+                  )}
+
+                  {searchData.imageResults.length > 0 && (
+                    <div className="rounded-2xl border border-line bg-surface p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-ink-muted">Images</span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("images")}
+                          className="text-accent-text hover:underline cursor-pointer"
+                        >
+                          View all
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {searchData.imageResults.slice(0, 4).map((img, i) => (
+                          <button
+                            key={`${img.thumbUrl}-${i}`}
+                            type="button"
+                            onClick={() => {
+                              setSelectedImage(img);
+                              setActiveTab("images");
+                            }}
+                            className="aspect-square overflow-hidden rounded-lg bg-surface-raised border border-line cursor-pointer"
+                          >
+                            <img
+                              src={img.thumbUrl}
+                              alt={img.title}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              className="w-full h-full object-cover hover:scale-105 transition-transform"
+                            />
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    <a
-                      href={searchData.knowledgeCard.url}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        openLink(searchData.knowledgeCard!.url, searchData.knowledgeCard!.title);
-                      }}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-accent-text hover:underline cursor-pointer"
-                    >
-                      <span>Read more on Wikipedia</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </aside>
-                )}
+                  )}
+                </div>
               </div>
 
-              {/* People Also Search For */}
+              {/* People Also Ask */}
+              {searchData.peopleAlsoAsk.length > 0 && (
+                <div className="rounded-2xl border border-line bg-surface p-4 space-y-2">
+                  <div className="text-xs font-semibold text-ink-muted">People also ask</div>
+                  <div className="divide-y divide-line">
+                    {searchData.peopleAlsoAsk.map((pq) => (
+                      <button
+                        key={pq}
+                        type="button"
+                        onClick={() => void runSearch(pq)}
+                        className="w-full flex items-center justify-between gap-2 py-2.5 text-left text-sm text-ink-strong hover:text-accent-text transition cursor-pointer"
+                      >
+                        <span className="capitalize">{pq}</span>
+                        <Search className="w-3.5 h-3.5 text-ink-muted shrink-0" />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Related Searches */}
               {searchData.relatedQueries.length > 0 && (
-                <div className="pt-2">
+                <div className="pt-1">
                   <div className="text-xs font-semibold text-ink-muted mb-2">
                     People also search for
                   </div>
@@ -651,59 +1039,197 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
             </div>
           )}
 
-          {/* SOCIAL & GLOBAL NETWORK TAB */}
-          {activeTab === "social" && searchData && (
-            <div className="space-y-3">
-              {searchData.socialResults && searchData.socialResults.length > 0 ? (
-                searchData.socialResults.map((item, idx) => (
-                  <article
-                    key={`${item.url}-${idx}`}
-                    className="rounded-xl border border-line bg-surface p-4 hover:border-accent-line transition"
-                  >
-                    <a
-                      href={item.url}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        openLink(item.url, item.title);
-                      }}
-                      className="group block cursor-pointer"
+          {/* VIDEOS TAB */}
+          {activeTab === "videos" && searchData && (
+            <div className="space-y-4">
+              {activeVideo && (
+                <div className="rounded-2xl border border-line bg-surface overflow-hidden">
+                  <div className="aspect-video w-full bg-black">
+                    <iframe
+                      src={`https://www.youtube.com/embed/${activeVideo.youtubeId}?autoplay=1&rel=0`}
+                      title={activeVideo.title}
+                      className="w-full h-full border-0"
+                      allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                      allowFullScreen
+                    />
+                  </div>
+                  <div className="p-3.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-semibold text-ink-strong truncate">
+                        {activeVideo.title}
+                      </h3>
+                      <p className="text-xs text-ink-muted">
+                        {[activeVideo.channel, activeVideo.views, activeVideo.duration]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <a
+                        href={activeVideo.url}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          openLink(activeVideo.url, activeVideo.title);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover cursor-pointer"
+                      >
+                        <span>YouTube</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setActiveVideo(null)}
+                        className="rounded-lg border border-line px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover cursor-pointer"
+                      >
+                        Close Player
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {searchData.videoResults.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {searchData.videoResults.map((vid) => (
+                    <article
+                      key={vid.youtubeId}
+                      className="group rounded-xl border border-line bg-surface overflow-hidden hover:border-accent-line transition"
                     >
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <div className="flex items-center gap-2 text-xs text-ink-muted min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setActiveVideo(vid)}
+                        className="block w-full text-left cursor-pointer"
+                      >
+                        <div className="relative aspect-video bg-black">
                           <img
-                            src={item.faviconUrl}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            className="w-4 h-4 rounded-sm shrink-0 bg-surface-raised"
+                            src={vid.thumbUrl}
+                            alt={vid.title}
                             loading="lazy"
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = "none";
-                            }}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover group-hover:opacity-90 transition"
                           />
-                          <span className="font-semibold text-ink-strong">
-                            {item.platform}
-                          </span>
-                          {item.handle && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="truncate text-accent-text">{item.handle}</span>
-                            </>
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/25 group-hover:bg-black/15 transition">
+                            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-black/75 text-white">
+                              <Play className="w-4 h-4 fill-white ml-0.5" />
+                            </span>
+                          </div>
+                          {vid.duration && (
+                            <span className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-0.5 text-[11px] font-medium text-white">
+                              {vid.duration}
+                            </span>
                           )}
                         </div>
-                        <ExternalLink className="w-3.5 h-3.5 text-ink-muted shrink-0" />
-                      </div>
-                      <h3 className="text-[15px] font-medium text-accent-text group-hover:underline leading-snug">
-                        {item.title}
-                      </h3>
-                    </a>
-                    <p className="mt-1.5 text-xs sm:text-[13px] text-ink-muted leading-relaxed line-clamp-3">
-                      {item.snippet}
-                    </p>
-                  </article>
-                ))
+                        <div className="p-3">
+                          <h3 className="text-sm font-medium text-ink-strong line-clamp-2 group-hover:text-accent-text">
+                            {vid.title}
+                          </h3>
+                          <div className="text-xs text-ink-muted mt-1 truncate">
+                            {[vid.channel, vid.views].filter(Boolean).join(" · ")}
+                          </div>
+                        </div>
+                      </button>
+                    </article>
+                  ))}
+                </div>
               ) : (
                 <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-ink-muted">
-                  No public social profiles matched &ldquo;{searchData.query}&rdquo;. Try searching a person, brand, company, or @handle.
+                  No videos found for &ldquo;{searchData.query}&rdquo;.
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* IMAGES TAB */}
+          {activeTab === "images" && searchData && (
+            <div className="space-y-4">
+              {selectedImage && (
+                <div className="rounded-2xl border border-line bg-surface p-4 flex flex-col sm:flex-row gap-4 items-center">
+                  <img
+                    src={selectedImage.fullUrl}
+                    alt={selectedImage.title}
+                    referrerPolicy="no-referrer"
+                    className="max-h-72 rounded-xl object-contain bg-surface-raised"
+                  />
+                  <div className="flex-1 min-w-0 space-y-2 text-center sm:text-left">
+                    <div className="text-sm font-semibold text-ink-strong">
+                      {selectedImage.title}
+                    </div>
+                    <div className="text-xs text-ink-muted">
+                      {[
+                        selectedImage.sourceHost,
+                        selectedImage.width && selectedImage.height
+                          ? `${selectedImage.width} × ${selectedImage.height}`
+                          : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
+                    <div className="flex flex-wrap gap-2 justify-center sm:justify-start">
+                      <a
+                        href={selectedImage.sourceUrl}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          openLink(selectedImage.sourceUrl, selectedImage.title);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover transition cursor-pointer"
+                      >
+                        <span>Visit Source</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                      <a
+                        href={selectedImage.fullUrl}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          openLink(selectedImage.fullUrl, selectedImage.title);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover cursor-pointer"
+                      >
+                        <span>Full Image</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedImage(null)}
+                        className="rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover cursor-pointer"
+                      >
+                        Close Preview
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {searchData.imageResults.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                  {searchData.imageResults.map((img, idx) => (
+                    <button
+                      key={`${img.thumbUrl}-${idx}`}
+                      type="button"
+                      onClick={() => setSelectedImage(img)}
+                      className="group overflow-hidden rounded-xl border border-line bg-surface text-left hover:border-accent-line transition cursor-pointer"
+                    >
+                      <div className="aspect-4/3 w-full overflow-hidden bg-surface-raised">
+                        <img
+                          src={img.thumbUrl}
+                          alt={img.title}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-200"
+                        />
+                      </div>
+                      <div className="p-2">
+                        <div className="text-[11px] font-medium text-ink truncate">{img.title}</div>
+                        {img.sourceHost && (
+                          <div className="text-[10px] text-ink-muted truncate">
+                            {img.sourceHost}
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-ink-muted">
+                  No matching images found. Try broader keywords.
                 </div>
               )}
             </div>
@@ -758,72 +1284,204 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
             </div>
           )}
 
-          {/* IMAGES TAB */}
-          {activeTab === "images" && searchData && (
-            <div className="space-y-4">
-              {selectedImage && (
-                <div className="rounded-2xl border border-line bg-surface p-4 flex flex-col sm:flex-row gap-4 items-center">
-                  <img
-                    src={selectedImage.fullUrl}
-                    alt={selectedImage.title}
-                    referrerPolicy="no-referrer"
-                    className="max-h-64 rounded-xl object-contain bg-surface-raised"
-                  />
-                  <div className="flex-1 min-w-0 space-y-2 text-center sm:text-left">
-                    <div className="text-sm font-semibold text-ink-strong">
-                      {selectedImage.title}
-                    </div>
-                    <div className="flex flex-wrap gap-2 justify-center sm:justify-start">
-                      <a
-                        href={selectedImage.sourceUrl}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          openLink(selectedImage.sourceUrl, selectedImage.title);
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover transition cursor-pointer"
-                      >
-                        <span>Open Source</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedImage(null)}
-                        className="rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover cursor-pointer"
-                      >
-                        Close Preview
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {searchData.imageResults.length > 0 ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                  {searchData.imageResults.map((img, idx) => (
-                    <button
-                      key={`${img.thumbUrl}-${idx}`}
-                      type="button"
-                      onClick={() => setSelectedImage(img)}
-                      className="group overflow-hidden rounded-xl border border-line bg-surface text-left hover:border-accent-line transition cursor-pointer"
+          {/* SOCIAL TAB */}
+          {activeTab === "social" && searchData && (
+            <div className="space-y-3">
+              {searchData.socialResults?.length > 0 ? (
+                searchData.socialResults.map((item, idx) => (
+                  <article
+                    key={`${item.url}-${idx}`}
+                    className="rounded-xl border border-line bg-surface p-4 hover:border-accent-line transition"
+                  >
+                    <a
+                      href={item.url}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        openLink(item.url, item.title);
+                      }}
+                      className="group block cursor-pointer"
                     >
-                      <div className="aspect-4/3 w-full overflow-hidden bg-surface-raised">
-                        <img
-                          src={img.thumbUrl}
-                          alt={img.title}
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-200"
-                        />
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <div className="flex items-center gap-2 text-xs text-ink-muted min-w-0">
+                          <img
+                            src={item.faviconUrl}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-4 h-4 rounded-sm shrink-0 bg-surface-raised"
+                            loading="lazy"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).style.display = "none";
+                            }}
+                          />
+                          <span className="font-semibold text-ink-strong">{item.platform}</span>
+                          {item.handle && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="truncate text-accent-text">{item.handle}</span>
+                            </>
+                          )}
+                        </div>
+                        <ExternalLink className="w-3.5 h-3.5 text-ink-muted shrink-0" />
                       </div>
-                      <div className="p-2 text-[11px] font-medium text-ink truncate">
-                        {img.title}
-                      </div>
-                    </button>
-                  ))}
-                </div>
+                      <h3 className="text-[15px] font-medium text-accent-text group-hover:underline leading-snug">
+                        {item.title}
+                      </h3>
+                    </a>
+                    <p className="mt-1.5 text-xs sm:text-[13px] text-ink-muted leading-relaxed line-clamp-3">
+                      {item.snippet}
+                    </p>
+                  </article>
+                ))
               ) : (
                 <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-ink-muted">
-                  No matching images found. Try broader keywords.
+                  No public social profiles matched &ldquo;{searchData.query}&rdquo;. Try searching
+                  a person, brand, company, or @handle.
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* PLACES TAB */}
+          {activeTab === "places" && searchData && (
+            <div className="space-y-3">
+              {searchData.placeResults.length > 0 ? (
+                searchData.placeResults.map((place, idx) => (
+                  <article
+                    key={`${place.lat}-${place.lon}-${idx}`}
+                    className="rounded-xl border border-line bg-surface p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-accent-line transition"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft text-accent-text shrink-0">
+                        <MapPin className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-sm sm:text-[15px] font-semibold text-ink-strong">
+                          {place.name}
+                        </h3>
+                        <p className="text-xs text-ink-muted line-clamp-2 mt-0.5">
+                          {place.displayName}
+                        </p>
+                        <p className="text-[11px] text-ink-muted mt-1 capitalize">
+                          {place.category} · {Number(place.lat).toFixed(4)},{" "}
+                          {Number(place.lon).toFixed(4)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <a
+                        href={place.mapsUrl}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          openLink(place.mapsUrl, `${place.name} — Google Maps`);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-white hover:bg-accent-hover transition cursor-pointer"
+                      >
+                        <span>Google Maps</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                      <a
+                        href={place.osmUrl}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          openLink(place.osmUrl, `${place.name} — Map`);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover cursor-pointer"
+                      >
+                        <span>Map</span>
+                      </a>
+                    </div>
+                  </article>
+                ))
+              ) : (
+                <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-ink-muted">
+                  No places or locations matched &ldquo;{searchData.query}&rdquo;.
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* BOOKS TAB */}
+          {activeTab === "books" && searchData && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {searchData.bookResults.length > 0 ? (
+                searchData.bookResults.map((book, idx) => (
+                  <a
+                    key={`${book.url}-${idx}`}
+                    href={book.url}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      openLink(book.url, book.title);
+                    }}
+                    className="group flex gap-3.5 rounded-xl border border-line bg-surface p-3.5 hover:border-accent-line transition cursor-pointer"
+                  >
+                    <div className="w-16 h-24 rounded-lg bg-surface-raised border border-line overflow-hidden shrink-0 flex items-center justify-center">
+                      {book.coverUrl ? (
+                        <img
+                          src={book.coverUrl}
+                          alt={book.title}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <BookOpen className="w-6 h-6 text-ink-muted opacity-40" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-sm font-semibold text-ink-strong group-hover:text-accent-text line-clamp-2">
+                        {book.title}
+                      </h3>
+                      <p className="text-xs text-ink mt-1 truncate">{book.author}</p>
+                      <p className="text-[11px] text-ink-muted mt-1">
+                        {[
+                          book.year ? `First published ${book.year}` : "",
+                          book.editionCount ? `${book.editionCount} editions` : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </div>
+                  </a>
+                ))
+              ) : (
+                <div className="sm:col-span-2 rounded-xl border border-line bg-surface p-8 text-center text-sm text-ink-muted">
+                  No books found for &ldquo;{searchData.query}&rdquo;.
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* SCHOLAR TAB */}
+          {activeTab === "scholar" && searchData && (
+            <div className="space-y-3">
+              {searchData.scholarResults.length > 0 ? (
+                searchData.scholarResults.map((paper, idx) => (
+                  <a
+                    key={`${paper.url}-${idx}`}
+                    href={paper.url}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      openLink(paper.url, paper.title);
+                    }}
+                    className="group block rounded-xl border border-line bg-surface p-4 hover:border-accent-line transition cursor-pointer"
+                  >
+                    <h3 className="text-sm sm:text-[15px] font-medium text-accent-text group-hover:underline leading-snug">
+                      {paper.title}
+                    </h3>
+                    <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1">
+                      {paper.authors} · {paper.venue}
+                      {paper.year ? ` (${paper.year})` : ""}
+                    </p>
+                    {typeof paper.citedBy === "number" && (
+                      <p className="text-[11px] text-ink-muted mt-1">
+                        Cited by {paper.citedBy.toLocaleString()}
+                      </p>
+                    )}
+                  </a>
+                ))
+              ) : (
+                <div className="rounded-xl border border-line bg-surface p-8 text-center text-sm text-ink-muted">
+                  No research papers found for &ldquo;{searchData.query}&rdquo;.
                 </div>
               )}
             </div>
@@ -838,7 +1496,10 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
                 {aiLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               </div>
               <div className="text-sm text-ink leading-relaxed whitespace-pre-wrap">
-                {aiOverview || (aiLoading ? "Researching answer..." : "Search any query to generate an AI Overview.")}
+                {aiOverview ||
+                  (aiLoading
+                    ? "Researching answer..."
+                    : "Search any query to generate an AI Overview.")}
               </div>
               {onSendToChat && (searchData?.query || query.trim()) && (
                 <div className="pt-3 border-t border-line flex justify-end">
@@ -862,29 +1523,31 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
             <div className="flex flex-col items-center justify-center py-14 text-center text-ink-muted">
               <Globe className="w-11 h-11 mb-3 opacity-35" />
               <p className="text-base font-semibold text-ink-strong">
-                Search the global web &amp; social networks inside Rk Ai
+                Search everything across the global web inside Rk Ai
               </p>
-              <p className="text-xs mt-1.5 max-w-md">
-                Fetch details across Facebook, X/Twitter, LinkedIn, Instagram, YouTube, GitHub, Reddit, news, images, and knowledge cards.
+              <p className="text-xs mt-1.5 max-w-lg">
+                Web pages, Videos, Images, News, Social Profiles, Places &amp; Maps, Books, Research
+                Papers, Calculator, Unit Conversions, Dictionary, Weather, Currency &amp; Crypto —
+                all free.
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2">
                 {[
-                  "Satya Nadella LinkedIn & X",
-                  "Latest AI news today",
-                  "Cristiano Ronaldo Instagram & Facebook",
-                  "Bitcoin price today",
-                ].map(
-                  (sample) => (
-                    <button
-                      key={sample}
-                      type="button"
-                      onClick={() => void runSearch(sample)}
-                      className="rounded-full border border-line bg-surface px-3.5 py-1.5 text-xs font-medium text-ink hover:border-accent-line hover:bg-surface-hover transition cursor-pointer"
-                    >
-                      {sample}
-                    </button>
-                  )
-                )}
+                  "India cricket schedule",
+                  "weather in Mumbai",
+                  "100 USD to INR",
+                  "define serendipity",
+                  "Satya Nadella",
+                  "Eiffel Tower",
+                ].map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    onClick={() => void runSearch(sample)}
+                    className="rounded-full border border-line bg-surface px-3.5 py-1.5 text-xs font-medium text-ink hover:border-accent-line hover:bg-surface-hover transition cursor-pointer"
+                  >
+                    {sample}
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -893,12 +1556,14 @@ export const GoogleSearchModal: React.FC<GoogleSearchModalProps> = ({
         {/* Footer */}
         <div className="border-t border-line px-4 sm:px-5 py-3 bg-surface-raised flex items-center justify-between gap-3 text-xs text-ink-muted">
           <div className="flex items-center gap-3">
-            <span>Free Real-Time Web Search</span>
+            <span>Free Multi-Source Web Search</span>
             {onSendToChat && (searchData?.query || query.trim()) && (
               <button
                 type="button"
                 onClick={() => {
-                  onSendToChat(`Search and summarize in detail: ${searchData?.query || query.trim()}`);
+                  onSendToChat(
+                    `Search and summarize in detail: ${searchData?.query || query.trim()}`
+                  );
                   onClose();
                 }}
                 className="text-accent-text font-medium hover:underline cursor-pointer"

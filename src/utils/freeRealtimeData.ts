@@ -3,6 +3,17 @@ import {
   isSocialOrGlobalEntityQuery,
   runGlobalSocialLookup,
 } from "./globalSocialLookup.ts";
+import {
+  resolveInstantAnswer,
+  type InstantAnswerCard,
+} from "./instantAnswers.ts";
+import {
+  fetchBooksResults,
+  fetchDuckDuckGoWebResults,
+  fetchPlacesResults,
+  fetchScholarResults,
+  fetchYouTubeVideoResults,
+} from "./webSearchEngine.ts";
 
 export interface RealtimeSource {
   title: string;
@@ -30,11 +41,29 @@ function cleanHtml(text: string): string {
 }
 
 /**
- * Fetch general web search results from Bing RSS (free, no API key required)
+ * Primary real organic web search via DuckDuckGo HTML, falling back to Bing RSS if empty.
  */
 async function fetchWebResults(
   query: string
-): Promise<{ lines: string[]; sources: RealtimeSource[]; items: Array<{ title: string; url: string; snippet: string }> }> {
+): Promise<{
+  lines: string[];
+  sources: RealtimeSource[];
+  items: Array<{ title: string; url: string; snippet: string }>;
+}> {
+  try {
+    const ddg = await fetchDuckDuckGoWebResults(query, 1);
+    if (ddg.length > 0) {
+      const top = ddg.slice(0, 8);
+      return {
+        lines: top.map((r) => `• ${r.title}: ${r.snippet} (${r.url})`),
+        sources: top.map((r) => ({ title: r.title, url: r.url })),
+        items: top.map((r) => ({ title: r.title, url: r.url, snippet: r.snippet })),
+      };
+    }
+  } catch {
+    // fall back to Bing RSS
+  }
+
   const lines: string[] = [];
   const sources: RealtimeSource[] = [];
   const items: Array<{ title: string; url: string; snippet: string }> = [];
@@ -84,130 +113,68 @@ async function fetchWebResults(
   return { lines, sources, items };
 }
 
-/**
- * Fetch live weather data from open wttr.in API
- */
-async function fetchLiveWeather(city: string): Promise<{ text?: string; source?: RealtimeSource }> {
-  try {
-    const res = await fetch(`https://wttr.in/${encodeURIComponent(city)}?format=j1`, {
-      signal: AbortSignal.timeout(3200),
-      headers: { "User-Agent": "RkAi-SmartSearch/1.0" },
-    });
-    if (!res.ok) return {};
-    const data = (await res.json()) as {
-      current_condition?: Array<{
-        temp_C?: string;
-        temp_F?: string;
-        weatherDesc?: Array<{ value?: string }>;
-        humidity?: string;
-        windspeedKmph?: string;
-        FeelsLikeC?: string;
-      }>;
-      nearest_area?: Array<{
-        areaName?: Array<{ value?: string }>;
-        country?: Array<{ value?: string }>;
-      }>;
-    };
-
-    const cur = data.current_condition?.[0];
-    if (!cur) return {};
-
-    const areaName = data.nearest_area?.[0]?.areaName?.[0]?.value || city;
-    const country = data.nearest_area?.[0]?.country?.[0]?.value || "";
-    const condition = cur.weatherDesc?.[0]?.value || "Clear";
-
-    const text = `[Live Weather for ${areaName}, ${country}]: Current Temp: ${cur.temp_C}°C (${cur.temp_F}°F), Condition: ${condition}, Feels Like: ${cur.FeelsLikeC}°C, Humidity: ${cur.humidity}%, Wind: ${cur.windspeedKmph} km/h.`;
-    const source: RealtimeSource = {
-      title: `Live Weather Report: ${areaName}`,
-      url: `https://wttr.in/${encodeURIComponent(city)}`,
-    };
-    return { text, source };
-  } catch {
-    return {};
-  }
-}
-
-/**
- * Fetch real-time cryptocurrency prices from CoinGecko or Binance public APIs
- */
-async function fetchLiveCrypto(): Promise<{ text?: string; sources: RealtimeSource[] }> {
-  const sources: RealtimeSource[] = [];
-  try {
-    const res = await fetch(
-      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,binancecoin,ripple&vs_currencies=usd,inr&include_24hr_change=true",
-      { signal: AbortSignal.timeout(3000) }
-    );
-    if (!res.ok) return { sources };
-    const data = (await res.json()) as Record<
-      string,
-      { usd?: number; inr?: number; usd_24h_change?: number }
-    >;
-
-    const coins: string[] = [];
-    if (data.bitcoin?.usd) {
-      coins.push(
-        `• Bitcoin (BTC): $${data.bitcoin.usd.toLocaleString()} (₹${data.bitcoin.inr?.toLocaleString() || "N/A"}) [24h change: ${data.bitcoin.usd_24h_change?.toFixed(2)}%]`
-      );
-    }
-    if (data.ethereum?.usd) {
-      coins.push(
-        `• Ethereum (ETH): $${data.ethereum.usd.toLocaleString()} (₹${data.ethereum.inr?.toLocaleString() || "N/A"}) [24h change: ${data.ethereum.usd_24h_change?.toFixed(2)}%]`
-      );
-    }
-    if (data.solana?.usd) {
-      coins.push(
-        `• Solana (SOL): $${data.solana.usd.toLocaleString()} [24h change: ${data.solana.usd_24h_change?.toFixed(2)}%]`
-      );
-    }
-
-    if (coins.length > 0) {
-      sources.push({
-        title: "Live Crypto Markets (CoinGecko)",
-        url: "https://www.coingecko.com",
-      });
+function formatInstantAnswerContext(card: InstantAnswerCard): {
+  text: string;
+  markdown: string;
+  source?: RealtimeSource;
+} {
+  switch (card.kind) {
+    case "calculator":
       return {
-        text: `[Real-Time Cryptocurrency Market Data]:\n${coins.join("\n")}`,
-        sources,
+        text: `[Instant Calculator Result]: ${card.expression} = ${card.result}`,
+        markdown: `### Calculation Result\n**${card.expression}** = **${card.result}**`,
+      };
+    case "unit":
+      return {
+        text: `[Instant Unit Conversion]: ${card.inputLabel} = ${card.outputLabel}`,
+        markdown: `### Unit Conversion\n**${card.inputLabel}** = **${card.outputLabel}**`,
+      };
+    case "dictionary": {
+      const lines = card.meanings.map(
+        (m) => `• (${m.partOfSpeech}) ${m.definition}${m.example ? ` — Example: "${m.example}"` : ""}`
+      );
+      return {
+        text: `[Dictionary Definition: ${card.word}${card.phonetic ? ` ${card.phonetic}` : ""}]:\n${lines.join("\n")}`,
+        markdown: `### Dictionary: ${card.word}${card.phonetic ? ` (${card.phonetic})` : ""}\n${lines.map((l) => l.replace(/^• /, "- ")).join("\n")}`,
+        source: card.sourceUrl ? { title: `Dictionary: ${card.word}`, url: card.sourceUrl } : undefined,
       };
     }
-  } catch {
-    // ignore
-  }
-  return { sources };
-}
-
-/**
- * Fetch real-time currency exchange rates from Frankfurter open API
- */
-async function fetchLiveForex(base: string = "USD"): Promise<{ text?: string; source?: RealtimeSource }> {
-  try {
-    const res = await fetch(`https://api.frankfurter.app/latest?from=${encodeURIComponent(base)}`, {
-      signal: AbortSignal.timeout(3000),
-    });
-    if (!res.ok) return {};
-    const data = (await res.json()) as {
-      date?: string;
-      rates?: Record<string, number>;
-    };
-
-    if (data.rates) {
-      const topCurrencies = ["EUR", "GBP", "INR", "JPY", "CAD", "AUD"]
-        .filter((c) => data.rates?.[c] !== undefined)
-        .map((c) => `1 ${base} = ${data.rates?.[c]} ${c}`)
+    case "weather": {
+      const details = [
+        `Temp: ${card.tempC}°C (${card.tempF}°F)`,
+        `Condition: ${card.condition}`,
+        card.feelsLikeC !== undefined ? `Feels Like: ${card.feelsLikeC}°C` : "",
+        card.humidity !== undefined ? `Humidity: ${card.humidity}%` : "",
+        card.windKmh !== undefined ? `Wind: ${card.windKmh} km/h` : "",
+      ]
+        .filter(Boolean)
         .join(", ");
-
       return {
-        text: `[Real-Time Forex Exchange Rates (Date: ${data.date || "Today"})]: Base ${base}: ${topCurrencies}.`,
-        source: {
-          title: "European Central Bank / Frankfurter Forex Rates",
-          url: "https://frankfurter.dev",
-        },
+        text: `[Live Weather for ${card.location}]: ${details}.`,
+        markdown: `### Live Weather: ${card.location}\n${details}`,
+        source: { title: `Live Weather: ${card.location}`, url: card.sourceUrl },
       };
     }
-  } catch {
-    // ignore
+    case "currency": {
+      const rates = card.topRates.map((r) => `1 ${card.from} = ${r.value} ${r.code}`).join(", ");
+      return {
+        text: `[Live Currency Exchange (${card.updatedDate})]: ${card.amount} ${card.from} = ${card.converted.toFixed(4)} ${card.to} (Rate: ${card.rate.toFixed(4)}). Other rates: ${rates}.`,
+        markdown: `### Live Exchange Rate\n**${card.amount} ${card.from} = ${card.converted.toFixed(2)} ${card.to}**\n\nRate: 1 ${card.from} = ${card.rate.toFixed(4)} ${card.to}`,
+        source: { title: "Live Exchange Rates (ExchangeRate-API)", url: card.sourceUrl },
+      };
+    }
+    case "crypto": {
+      const lines = card.items.map(
+        (c) =>
+          `• ${c.name} (${c.symbol}): $${c.usd.toLocaleString()}${c.inr ? ` (₹${c.inr.toLocaleString()})` : ""}${typeof c.change24h === "number" ? ` [24h: ${c.change24h.toFixed(2)}%]` : ""}`
+      );
+      return {
+        text: `[Real-Time Cryptocurrency Market Data]:\n${lines.join("\n")}`,
+        markdown: `### Live Crypto Markets\n${lines.map((l) => l.replace(/^• /, "- ")).join("\n")}`,
+        source: { title: "Live Crypto Markets (CoinGecko)", url: card.sourceUrl },
+      };
+    }
   }
-  return {};
 }
 
 /**
@@ -261,7 +228,7 @@ async function fetchWikipediaKnowledge(query: string): Promise<{ lines: string[]
     const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&utf8=1`;
     const res = await fetch(wikiUrl, {
       signal: AbortSignal.timeout(3000),
-      headers: { "User-Agent": "RkAi-SmartWiki/1.0" },
+      headers: { "User-Agent": "RkAiGlobalLookup/1.0 (https://rk-ai.app; support@rk-ai.app)" },
     });
     if (!res.ok) return { lines, sources };
 
@@ -291,7 +258,8 @@ async function fetchWikipediaKnowledge(query: string): Promise<{ lines: string[]
 }
 
 /**
- * Main Orchestrator: Gathers live real-time web data for any query free of charge
+ * Main Orchestrator: Gathers Google-grade live web, instant answers, news, videos,
+ * places, books, scholar papers, encyclopedia, and global social network data free of charge.
  */
 export async function getFreeRealtimeData(query: string): Promise<RealtimeDataResult> {
   const trimmed = query.trim();
@@ -306,72 +274,12 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
 
   const tasks: Promise<void>[] = [];
 
-  // 1. Detect Weather query
-  const weatherCityMatch =
-    trimmed.match(/weather\s+(?:in|for|at|of)?\s*([a-zA-Z\s]{2,30})/i) ||
-    trimmed.match(/temperature\s+(?:in|for|at|of)?\s*([a-zA-Z\s]{2,30})/i) ||
-    trimmed.match(/([a-zA-Z\s]{2,30})\s+weather/i);
-
-  if (weatherCityMatch && !normalized.includes("stock") && !normalized.includes("news")) {
-    const city = weatherCityMatch[1].trim();
-    tasks.push(
-      fetchLiveWeather(city).then(({ text, source }) => {
-        if (text) {
-          contextParts.push(text);
-          fallbackSections.push(text);
-        }
-        if (source) allSources.push(source);
-      })
-    );
-  }
-
-  // 2. Detect Crypto query
-  if (
-    normalized.includes("bitcoin") ||
-    normalized.includes("btc") ||
-    normalized.includes("ethereum") ||
-    normalized.includes("eth") ||
-    normalized.includes("crypto") ||
-    normalized.includes("solana")
-  ) {
-    tasks.push(
-      fetchLiveCrypto().then(({ text, sources }) => {
-        if (text) {
-          contextParts.push(text);
-          fallbackSections.push(text);
-        }
-        if (sources.length > 0) allSources.push(...sources);
-      })
-    );
-  }
-
-  // 3. Detect Forex / Currency exchange
-  if (
-    normalized.includes("usd to") ||
-    normalized.includes("eur to") ||
-    normalized.includes("exchange rate") ||
-    normalized.includes("inr to") ||
-    normalized.includes("currency rate")
-  ) {
-    const baseMatch = normalized.match(/([a-z]{3})\s+to\s+([a-z]{3})/i);
-    const base = baseMatch ? baseMatch[1].toUpperCase() : "USD";
-    tasks.push(
-      fetchLiveForex(base).then(({ text, source }) => {
-        if (text) {
-          contextParts.push(text);
-          fallbackSections.push(text);
-        }
-        if (source) allSources.push(source);
-      })
-    );
-  }
-
   const runSocial = isSocialOrGlobalEntityQuery(trimmed);
 
-  // 4. General Web Search (Bing RSS) so ANY factual, product, place, or how-to question gets live web results
+  // Clean query for web/news/wiki retrieval
   const rawCleanedQuery =
     trimmed
-      .replace(/^(?:please\s+|can\s+you\s+|could\s+you\s+)?(?:search\s+(?:the\s+web\s+)?(?:for\s+|about\s+)?|google\s+|look\s+up\s+|find\s+out\s+about\s+)/i, "")
+      .replace(/^(?:please\s+|can\s+you\s+|could\s+you\s+)?(?:search\s+(?:the\s+web\s+|google\s+)?(?:for\s+|about\s+)?|google\s+|look\s+up\s+|find\s+out\s+about\s+)/i, "")
       .trim() || trimmed;
   const cleanedSearchQuery = runSocial
     ? extractEntityFromSocialQuery(trimmed) || rawCleanedQuery
@@ -381,37 +289,46 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
   const newsSources: RealtimeSource[] = [];
   const wikiSources: RealtimeSource[] = [];
   const socialSources: RealtimeSource[] = [];
+  const verticalSources: RealtimeSource[] = [];
 
+  // 1. Instant Answer Cards (Calculator, Unit Converter, Dictionary, Open-Meteo Weather, Live Forex, CoinGecko Crypto)
+  tasks.push(
+    resolveInstantAnswer(trimmed).then((card) => {
+      if (!card) return;
+      const formatted = formatInstantAnswerContext(card);
+      contextParts.unshift(formatted.text);
+      fallbackSections.unshift(formatted.markdown);
+      if (formatted.source) allSources.push(formatted.source);
+    })
+  );
+
+  // 2. Primary Real Organic Web Search (DuckDuckGo HTML + Bing RSS backup)
   tasks.push(
     fetchWebResults(cleanedSearchQuery).then(({ lines, sources, items }) => {
       if (lines.length > 0) {
         contextParts.push(`[Live Web Search Results]:\n${lines.join("\n")}`);
         const mdList = items
-          .slice(0, 5)
+          .slice(0, 6)
           .map((it) => `- **[${it.title}](${it.url})**${it.snippet ? ` — ${it.snippet}` : ""}`)
           .join("\n");
         fallbackSections.push(`### Web Results\n${mdList}`);
       }
-      if (sources.length > 0) {
-        webSources.push(...sources);
-      }
+      if (sources.length > 0) webSources.push(...sources);
     })
   );
 
-  // 5. Fetch Google News RSS for live events, headlines, current events, sports, etc.
+  // 3. Google News RSS for current events, headlines, sports, finance
   tasks.push(
     fetchGoogleNews(cleanedSearchQuery).then(({ lines, sources }) => {
       if (lines.length > 0) {
         contextParts.push(`[Live Real-Time News Results]:\n${lines.join("\n")}`);
         fallbackSections.push(`### Recent News\n${lines.slice(0, 4).map((l) => l.replace(/^• /, "- ")).join("\n")}`);
       }
-      if (sources.length > 0) {
-        newsSources.push(...sources);
-      }
+      if (sources.length > 0) newsSources.push(...sources);
     })
   );
 
-  // 6. Fetch Wikipedia if query looks like knowledge / concept / entity query
+  // 4. Wikipedia encyclopedia knowledge
   const isEntityOrConcept =
     cleanedSearchQuery.length >= 3 &&
     !normalized.includes("weather") &&
@@ -425,14 +342,68 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
           contextParts.push(`[Encyclopedia Knowledge]:\n${lines.join("\n")}`);
           fallbackSections.push(`### Reference Summary\n${lines.map((l) => l.replace(/^• /, "- ")).join("\n")}`);
         }
-        if (sources.length > 0) {
-          wikiSources.push(...sources);
-        }
+        if (sources.length > 0) wikiSources.push(...sources);
       })
     );
   }
 
-  // 7. Global Social Networks & Cross-Platform Profile Lookup (Facebook, X/Twitter, LinkedIn, Instagram, YouTube, GitHub, TikTok, Threads, Bluesky, Mastodon, DuckDuckGo)
+  // 5. Targeted Verticals (Places/Maps, Books, Research Papers, Videos)
+  if (/\b(where\s+is|location|address|map|restaurant|hotel|hospital|airport|near\s+me|directions?|place|city|country|landmark)\b/i.test(normalized)) {
+    tasks.push(
+      fetchPlacesResults(cleanedSearchQuery).then((places) => {
+        if (places.length === 0) return;
+        const lines = places
+          .slice(0, 4)
+          .map((p) => `• ${p.name}: ${p.displayName} (Lat: ${p.lat}, Lon: ${p.lon}) — ${p.mapsUrl}`);
+        contextParts.push(`[Maps & Places Results]:\n${lines.join("\n")}`);
+        fallbackSections.push(`### Places & Maps\n${lines.map((l) => l.replace(/^• /, "- ")).join("\n")}`);
+        verticalSources.push(...places.slice(0, 3).map((p) => ({ title: `Map: ${p.name}`, url: p.mapsUrl })));
+      })
+    );
+  }
+
+  if (/\b(book|novel|author|isbn|read|audiobook|literature|textbook)\b/i.test(normalized)) {
+    tasks.push(
+      fetchBooksResults(cleanedSearchQuery).then((books) => {
+        if (books.length === 0) return;
+        const lines = books
+          .slice(0, 4)
+          .map((b) => `• ${b.title} by ${b.author}${b.year ? ` (${b.year})` : ""} — ${b.url}`);
+        contextParts.push(`[Books Results]:\n${lines.join("\n")}`);
+        fallbackSections.push(`### Books\n${lines.map((l) => l.replace(/^• /, "- ")).join("\n")}`);
+        verticalSources.push(...books.slice(0, 3).map((b) => ({ title: `Book: ${b.title}`, url: b.url })));
+      })
+    );
+  }
+
+  if (/\b(paper|research|study|journal|doi|citation|scholar|thesis|algorithm|scientific|arxiv)\b/i.test(normalized)) {
+    tasks.push(
+      fetchScholarResults(cleanedSearchQuery).then((papers) => {
+        if (papers.length === 0) return;
+        const lines = papers
+          .slice(0, 4)
+          .map((p) => `• ${p.title} — ${p.authors} (${p.venue}${p.year ? `, ${p.year}` : ""}) — ${p.url}`);
+        contextParts.push(`[Scholar & Research Papers]:\n${lines.join("\n")}`);
+        fallbackSections.push(`### Research Papers\n${lines.map((l) => l.replace(/^• /, "- ")).join("\n")}`);
+        verticalSources.push(...papers.slice(0, 3).map((p) => ({ title: `Paper: ${p.title}`, url: p.url })));
+      })
+    );
+  }
+
+  if (/\b(video|youtube|tutorial|trailer|review|watch|lecture|course)\b/i.test(normalized)) {
+    tasks.push(
+      fetchYouTubeVideoResults(cleanedSearchQuery).then((vids) => {
+        if (vids.length === 0) return;
+        const lines = vids
+          .slice(0, 4)
+          .map((v) => `• ${v.title} (${v.channel}${v.duration ? `, ${v.duration}` : ""}${v.views ? `, ${v.views}` : ""}) — ${v.url}`);
+        contextParts.push(`[YouTube Video Results]:\n${lines.join("\n")}`);
+        verticalSources.push(...vids.slice(0, 3).map((v) => ({ title: `YouTube: ${v.title}`, url: v.url })));
+      })
+    );
+  }
+
+  // 6. Global Social Networks & Cross-Platform Profile Lookup
   tasks.push(
     runGlobalSocialLookup(trimmed, { comprehensive: runSocial }).then((social) => {
       if (social.contextLines.length > 0) {
@@ -450,19 +421,16 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
       } else if (social.instantFact) {
         fallbackSections.push(`### Overview\n${social.instantFact}`);
       }
-      if (social.sources.length > 0) {
-        socialSources.push(...social.sources);
-      }
+      if (social.sources.length > 0) socialSources.push(...social.sources);
     })
   );
 
   await Promise.allSettled(tasks);
 
   const orderedSources = runSocial
-    ? [...allSources, ...socialSources, ...wikiSources, ...newsSources, ...webSources]
-    : [...allSources, ...webSources, ...newsSources, ...wikiSources, ...socialSources];
+    ? [...allSources, ...socialSources, ...webSources, ...verticalSources, ...wikiSources, ...newsSources]
+    : [...allSources, ...webSources, ...verticalSources, ...newsSources, ...wikiSources, ...socialSources];
 
-  // Deduplicate sources by URL
   const uniqueSources: RealtimeSource[] = [];
   const seenUrls = new Set<string>();
   for (const s of orderedSources) {
@@ -482,21 +450,21 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
 
   const nowIso = new Date().toISOString();
   const contextText = [
-    `=== VERIFIED FREE REAL-TIME WEB & GLOBAL SOCIAL DATA (Live Snapshot: ${nowIso}) ===`,
+    `=== VERIFIED FREE REAL-TIME WEB, VERTICAL & GLOBAL SOCIAL DATA (Live Snapshot: ${nowIso}) ===`,
     ...contextParts,
-    "Use the verified live web, social network profiles (Facebook, X/Twitter, LinkedIn, Instagram, YouTube, Reddit, GitHub, TikTok), news, encyclopedia, weather, crypto, or forex data above to directly and accurately answer the user's question without apologizing or refusing.",
+    "Use the verified live web search results, instant answers (calculator, unit conversion, dictionary, weather, currency, crypto), news, encyclopedia, places/maps, books, research papers, YouTube videos, and social profiles above to directly and accurately answer the user's question without apologizing or refusing.",
     "==================================================================",
   ].join("\n\n");
 
   const fallbackMarkdown =
     fallbackSections.length > 0
-      ? `Here are the latest details I fetched across the global web and social platforms for **${cleanedSearchQuery}**:\n\n${fallbackSections.join("\n\n")}`
+      ? `Here are the latest details I fetched across the global web for **${cleanedSearchQuery}**:\n\n${fallbackSections.join("\n\n")}`
       : undefined;
 
   return {
     hasData: true,
     contextText,
-    sources: uniqueSources.slice(0, 12),
+    sources: uniqueSources.slice(0, 14),
     fallbackMarkdown,
   };
 }
