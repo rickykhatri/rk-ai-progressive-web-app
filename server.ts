@@ -1669,6 +1669,21 @@ async function startServer() {
     }
   });
 
+  app.get("/ads.txt", (_req: Request, res: Response) => {
+    const publicAds = path.resolve(__dirname, "public", "ads.txt");
+    const distAds = path.resolve(__dirname, "dist", "ads.txt");
+    res.type("text/plain; charset=utf-8");
+    if (fs.existsSync(publicAds)) {
+      res.sendFile(publicAds);
+      return;
+    }
+    if (fs.existsSync(distAds)) {
+      res.sendFile(distAds);
+      return;
+    }
+    res.send("google.com, pub-8095019692187403, DIRECT, f08c47fec0942fa0\n");
+  });
+
   app.get("/robots.txt", (req: Request, res: Response) => {
     const proto = (req.headers["x-forwarded-proto"] as string)?.split(",")[0]?.trim() || req.protocol || "https";
     const host = req.get("host");

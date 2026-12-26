@@ -159,14 +159,21 @@ export default function App() {
 
   useEffect(() => {
     const currentUrl = `${window.location.origin}${window.location.pathname}`;
-    const canonical = document.getElementById("canonical-link") as HTMLLinkElement | null;
-    if (canonical) {
-      canonical.href = currentUrl;
+    let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonical) {
+      canonical = document.createElement("link");
+      canonical.rel = "canonical";
+      document.head.appendChild(canonical);
     }
-    const ogUrl = document.getElementById("og-url-meta") as HTMLMetaElement | null;
-    if (ogUrl) {
-      ogUrl.content = currentUrl;
+    canonical.href = currentUrl;
+
+    let ogUrl = document.querySelector('meta[property="og:url"]') as HTMLMetaElement | null;
+    if (!ogUrl) {
+      ogUrl = document.createElement("meta");
+      ogUrl.setAttribute("property", "og:url");
+      document.head.appendChild(ogUrl);
     }
+    ogUrl.content = currentUrl;
   }, []);
 
   useEffect(() => {

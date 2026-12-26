@@ -441,10 +441,15 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
-  const { isSupported: speechSupported, isListening, toggle: toggleSpeech, stop: stopSpeech } =
-    useSpeechInput((transcript) => {
-      setDraft((prev) => (prev ? `${prev.trimEnd()} ${transcript}` : transcript));
-    });
+  const {
+    isSupported: speechSupported,
+    isListening,
+    interimText,
+    toggle: toggleSpeech,
+    stop: stopSpeech,
+  } = useSpeechInput((transcript) => {
+    setDraft((prev) => (prev ? `${prev.trimEnd()} ${transcript}` : transcript));
+  });
 
   const messages = thread?.messages ?? [];
 
@@ -2043,6 +2048,26 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           )}
 
           <div className="relative">
+            {isListening && (
+              <div className="absolute -top-10 left-3 right-3 z-30 flex items-center justify-between rounded-xl bg-rose-500/90 px-3 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-md animate-in fade-in slide-in-from-bottom-1 duration-150">
+                <div className="flex items-center gap-2 truncate">
+                  <span className="relative flex h-2.5 w-2.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-white"></span>
+                  </span>
+                  <span className="truncate">
+                    {interimText ? `Listening: "${interimText}"` : "Listening with Smart Auto-Correct..."}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={stopSpeech}
+                  className="rounded-lg bg-black/20 px-2 py-0.5 text-[11px] font-semibold hover:bg-black/30 transition cursor-pointer shrink-0"
+                >
+                  Done
+                </button>
+              </div>
+            )}
             <textarea
               ref={textareaRef}
               rows={1}

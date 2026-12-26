@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { autoCorrectSpeechTranscript } from "../utils/speechCorrector";
 
 interface SpeechRecognitionResultEventLike {
   results: {
@@ -37,6 +38,7 @@ function getSpeechCtor(): SpeechRecognitionCtor | null {
 export function useSpeechInput(onTranscript: (text: string) => void) {
   const [isSupported] = useState(() => getSpeechCtor() !== null);
   const [isListening, setIsListening] = useState(false);
+  const [interimText, setInterimText] = useState("");
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
@@ -48,6 +50,7 @@ export function useSpeechInput(onTranscript: (text: string) => void) {
       // ignore stop errors when already ended
     }
     setIsListening(false);
+    setInterimText("");
   }, []);
 
   const toggle = useCallback(() => {
@@ -60,36 +63,58 @@ export function useSpeechInput(onTranscript: (text: string) => void) {
     if (!Ctor) return;
 
     const recognition = new Ctor();
-    recognition.continuous = false;
-    recognition.interimResults = false;
+    recognition.continuous = true;
+    recognition.interimResults = true;
     recognition.lang = navigator.language || "en-US";
 
+    let finalAccumulator = "";
+
     recognition.onresult = (event: SpeechRecognitionResultEventLike) => {
-      const parts: string[] = [];
+      let interim = "";
+      let finalChunk = "";
+
       for (let i = 0; i < event.results.length; i++) {
-        const transcript = event.results[i]?.[0]?.transcript;
-        if (transcript) parts.push(transcript);
+        const res = event.results[i];
+        const transcript = res?.[0]?.transcript ?? "";
+        if (res.isFinal) {
+          finalChunk += `${transcript} `;
+        } else {
+          interim += transcript;
+        }
       }
-      const joined = parts.join(" ").trim();
-      if (joined) {
-        onTranscriptRef.current(joined);
+
+      if (finalChunk.trim()) {
+        finalAccumulator += `${finalChunk} `;
+        const cleaned = autoCorrectSpeechTranscript(finalAccumulator);
+        onTranscriptRef.current(cleaned);
+        finalAccumulator = "";
       }
+
+      setInterimText(interim.trim());
     };
 
     recognition.onerror = () => {
       setIsListening(false);
+      setInterimText("");
     };
 
     recognition.onend = () => {
+      if (finalAccumulator.trim()) {
+        const cleaned = autoCorrectSpeechTranscript(finalAccumulator);
+        onTranscriptRef.current(cleaned);
+      }
       setIsListening(false);
+      setInterimText("");
     };
 
     recognitionRef.current = recognition;
     setIsListening(true);
+    setInterimText("");
     try {
       recognition.start();
     } catch {
       setIsListening(false);
+      setInterimText("");
     }
   }, [isListening, stop]);
 
@@ -103,5 +128,5 @@ export function useSpeechInput(onTranscript: (text: string) => void) {
     };
   }, []);
 
-  return { isSupported, isListening, toggle, stop };
+  return { isSupported, isListening, interimText, toggle, stop };
 }

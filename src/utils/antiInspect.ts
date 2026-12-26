@@ -178,6 +178,13 @@ export function initAntiInspect(): () => void {
   let intervalId: number | undefined;
   const checkDevToolsOpen = () => {
     if (!isTopLevel) return;
+    if (navigator.webdriver) return;
+    const ua = navigator.userAgent || "";
+    if (/bot|crawl|spider|slurp|mediapartners|adsbot|google|lighthouse|headless|phantom|puppeteer|playwright/i.test(ua)) {
+      return;
+    }
+    if (window.outerWidth <= 0 || window.outerHeight <= 0) return;
+
     const isTouchMobile =
       window.matchMedia?.("(pointer: coarse)").matches && window.innerWidth < 1024;
     if (isTouchMobile) return;

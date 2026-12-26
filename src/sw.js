@@ -26,7 +26,7 @@ precacheAndRoute(self.__WB_MANIFEST || []);
 if (import.meta.env.PROD) {
   registerRoute(
     new NavigationRoute(createHandlerBoundToURL("/index.html"), {
-      denylist: [/^\/api\//, /^\/share-target/],
+      denylist: [/^\/api\//, /^\/share-target/, /^\/ads\.txt$/, /^\/robots\.txt$/, /^\/sitemap\.xml$/],
     })
   );
 }
