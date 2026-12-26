@@ -10,6 +10,7 @@ import { parseUploadedFile } from "./src/utils/fileParser.ts";
 import { callMcpTool, getMcpStatus, type McpToolDefinition } from "./src/utils/mcpClient.ts";
 import { fetchGoogleSuggestions, runBrowserStyleSearch } from "./src/utils/webSearchEngine.ts";
 import { fetchReadablePage, validatePublicUrl } from "./src/utils/pageReader.ts";
+import { generateFreeAIImage } from "./src/utils/aiMediaEngine.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -625,6 +626,64 @@ async function startServer() {
         .send(
           `<!doctype html><html><body style="font-family:system-ui,sans-serif;padding:2.5rem 1.5rem;background:#0f172a;color:#e2e8f0;text-align:center"><h3 style="margin-bottom:.5rem">Could not load this site inside the frame</h3><p style="font-size:13px;opacity:.75;max-width:440px;margin:0 auto">${safeMsg}</p><p style="font-size:12px;opacity:.6;margin-top:1rem">Try switching to <strong>Reader View</strong> or tapping the external browser button.</p></body></html>`
         );
+    }
+  });
+
+  app.post("/api/generate-image", async (req: Request, res: Response) => {
+    const { prompt, style, aspectRatio, seed } = (req.body ?? {}) as {
+      prompt?: unknown;
+      style?: unknown;
+      aspectRatio?: unknown;
+      seed?: unknown;
+    };
+
+    if (typeof prompt !== "string" || !prompt.trim()) {
+      res.status(400).json({ ok: false, error: "A descriptive prompt is required." });
+      return;
+    }
+
+    try {
+      const result = await generateFreeAIImage({
+        prompt: prompt.trim().slice(0, 1000),
+        style: typeof style === "string" ? (style as any) : "photorealistic",
+        aspectRatio: typeof aspectRatio === "string" ? (aspectRatio as any) : "1:1",
+        seed: typeof seed === "number" ? seed : Math.floor(Math.random() * 1000000),
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : "Failed to generate AI image.",
+      });
+    }
+  });
+
+  app.get("/api/proxy-image", async (req: Request, res: Response) => {
+    const rawUrl = typeof req.query.url === "string" ? req.query.url.trim() : "";
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+      res.status(400).json({ error: "Invalid URL." });
+      return;
+    }
+
+    try {
+      const response = await fetch(rawUrl, {
+        signal: AbortSignal.timeout(12000),
+        headers: { "User-Agent": "RkAi-MediaProxy/1.0" },
+      });
+
+      if (!response.ok) {
+        res.status(response.status).json({ error: "Upstream media download failed." });
+        return;
+      }
+
+      const contentType = response.headers.get("content-type") || "image/png";
+      const buffer = Buffer.from(await response.arrayBuffer());
+
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Cache-Control", "public, max-age=86400");
+      res.send(buffer);
+    } catch (err) {
+      res.status(502).json({ error: "Unable to retrieve remote media." });
     }
   });
 

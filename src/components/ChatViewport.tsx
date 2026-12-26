@@ -43,7 +43,6 @@ import type {
   ChatThread,
   ModelId,
 } from "../types/chat";
-import { STARTER_PROMPTS } from "../data/assistants";
 import { useSpeechInput } from "../hooks/useSpeechInput";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { InlineChatMediaCard } from "./InlineChatMediaCard";
@@ -91,7 +90,7 @@ interface ChatViewportProps {
   onEditMessage?: (messageId: string, newText: string) => void;
   onExportCurrent: () => void;
   onShare?: (payload: SharePayload) => void;
-  onOpenStudio?: (tab?: "image" | "video" | "pdf") => void;
+  onOpenStudio?: (tab?: "image" | "video" | "pdf", initialPrompt?: string) => void;
   onOpenFiles?: (
     tab?: "create" | "read",
     format?: "xlsx" | "csv" | "docx" | "pdf" | "custom"
@@ -602,6 +601,20 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         action: (arg?: string) => onOpenBooking?.(detectBookingIntent(arg || "") ?? undefined),
       },
       {
+        cmd: "/image",
+        label: "Create Free AI Image",
+        desc: "Generate high-resolution AI visual with Flux / Turbo",
+        icon: ImageIcon,
+        action: (arg?: string) => onOpenStudio?.("image", arg || undefined),
+      },
+      {
+        cmd: "/video",
+        label: "Create Cinematic Video",
+        desc: "Ken Burns camera motion & animated scene video",
+        icon: Film,
+        action: (arg?: string) => onOpenStudio?.("video", arg || undefined),
+      },
+      {
         cmd: "/studio",
         label: "AI Creation Studio",
         desc: "AI Artwork, motion video & music",
@@ -908,13 +921,13 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       {/* Main Message Scroll Area */}
       <main className="rk-chat-scroll px-3.5 py-3 sm:px-6 overscroll-contain">
         {messages.length === 0 ? (
-          <div className="mx-auto flex max-w-3xl flex-col items-center justify-center pt-1 sm:pt-6 pb-6">
-            <RkLogo size={54} className="shadow-lg shadow-black/15 rounded-2xl" />
+          <div className="mx-auto flex max-w-3xl flex-col items-center justify-center pt-6 sm:pt-16 pb-6 text-center">
+            <RkLogo size={58} className="shadow-lg shadow-black/15 rounded-2xl" />
             <h2 className="mt-4 font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink-strong text-center text-balance">
               How can Rk Ai help today?
             </h2>
-            <p className="mt-1.5 text-sm text-ink-muted text-center max-w-xl">
-              AI Chat, AI Mode &amp; Deep Search with free PDF, Word, Excel, Image &amp; Video tools · Designed and Developed by{" "}
+            <p className="mt-1.5 text-sm text-ink-muted text-center max-w-md">
+              Fast, intelligent AI assistant · Designed and Developed by{" "}
               <a
                 href="https://rickykhatri.github.io/ricky-khatri-cv/"
                 onClick={(e) => {
@@ -948,150 +961,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               })}
             </div>
 
-            {/* Core Power Capabilities Hub */}
-            <div className="mt-6 w-full space-y-3">
-              <div className="flex items-center justify-between px-1">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                  <Sparkles className="w-3.5 h-3.5 text-accent-text" />
-                  <span>AI Mode, Deep Search &amp; Creation Studios</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setToolsMenuOpen(true)}
-                  className="text-xs font-medium text-accent-text hover:underline cursor-pointer"
-                >
-                  All Tools &rarr;
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Deep Research Report */}
-                <button
-                  type="button"
-                  onClick={() => onOpenDeepResearch?.(draft.trim() || undefined)}
-                  className="group relative flex items-start gap-3.5 rounded-2xl border border-line bg-surface p-4 text-left hover:border-accent-line hover:bg-surface-raised transition cursor-pointer shadow-2xs"
-                >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400 shrink-0">
-                    <BookOpen className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-sm font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
-                        Deep Search &amp; Research
-                      </span>
-                      <span className="text-[10px] uppercase font-bold text-blue-600 dark:text-blue-400 bg-blue-500/15 px-1.5 py-0.5 rounded-md shrink-0">
-                        In-Depth
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-ink-muted leading-relaxed line-clamp-2">
-                      Multi-step AI Deep Search across web &amp; academic sources with structured reports and citations.
-                    </p>
-                  </div>
-                </button>
-
-                {/* Google Search Hub */}
-                <button
-                  type="button"
-                  onClick={() => onOpenGoogleSearch?.(draft.trim() || undefined)}
-                  className="group relative flex items-start gap-3.5 rounded-2xl border border-line bg-surface p-4 text-left hover:border-accent-line hover:bg-surface-raised transition cursor-pointer shadow-2xs"
-                >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 shrink-0">
-                    <Search className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-sm font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
-                        AI Mode &amp; Google Search
-                      </span>
-                      <span className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 px-1.5 py-0.5 rounded-md shrink-0">
-                        Live
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-ink-muted leading-relaxed line-clamp-2">
-                      Search the live web in AI Mode for instant answers, news, Wikipedia summaries, and books.
-                    </p>
-                  </div>
-                </button>
-
-                {/* Files & Docs Studio */}
-                <button
-                  type="button"
-                  onClick={() => onOpenFiles?.("create", "xlsx")}
-                  className="group relative flex items-start gap-3.5 rounded-2xl border border-line bg-surface p-4 text-left hover:border-accent-line hover:bg-surface-raised transition cursor-pointer shadow-2xs"
-                >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
-                    <FileSpreadsheet className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-sm font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
-                        PDF, Word &amp; Excel Studio
-                      </span>
-                      <span className="text-[10px] uppercase font-bold text-amber-600 dark:text-amber-400 bg-amber-500/15 px-1.5 py-0.5 rounded-md shrink-0">
-                        Free
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-ink-muted leading-relaxed line-clamp-2">
-                      Create, read, and export Excel spreadsheets (XLSX), Word docs (DOCX), and PDFs free.
-                    </p>
-                  </div>
-                </button>
-
-                {/* Pictures, Videos & Music */}
-                <button
-                  type="button"
-                  onClick={() => onOpenStudio?.()}
-                  className="group relative flex items-start gap-3.5 rounded-2xl border border-line bg-surface p-4 text-left hover:border-accent-line hover:bg-surface-raised transition cursor-pointer shadow-2xs"
-                >
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-500/15 text-purple-600 dark:text-purple-400 shrink-0">
-                    <Sparkles className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-sm font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
-                        Create Images, Videos &amp; Music
-                      </span>
-                      <span className="text-[10px] uppercase font-bold text-purple-600 dark:text-purple-400 bg-purple-500/15 px-1.5 py-0.5 rounded-md shrink-0">
-                        Creative
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-ink-muted leading-relaxed line-clamp-2">
-                      Create AI images, storyboard video scenes, and generate ambient background music.
-                    </p>
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            {/* Starter Prompt Grid */}
-            <div className="mt-5 w-full space-y-2.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted px-1">
-                Curated Starters
-              </div>
-              <div className="grid w-full grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {STARTER_PROMPTS.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() =>
-                      onSendMessage(item.prompt, [], item.personaId, item.useSearch)
-                    }
-                    className="group flex flex-col justify-between rounded-xl border border-line bg-surface p-3.5 text-left hover:border-accent-line hover:bg-surface-raised transition cursor-pointer shadow-2xs"
-                  >
-                    <div>
-                      <div className="text-xs font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
-                        {item.title}
-                      </div>
-                      <p className="mt-1 text-[11px] text-ink-muted line-clamp-2">
-                        {item.subtitle}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-4 w-full">
+            <div className="mt-8 w-full">
               <AdsenseBanner placement="composer" />
             </div>
           </div>
@@ -1912,6 +1782,40 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   type="button"
                   onClick={() => {
                     setToolsMenuOpen(false);
+                    onOpenStudio?.("image");
+                  }}
+                  className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left border border-line bg-surface-raised/40 hover:bg-surface-hover hover:border-accent-line transition cursor-pointer"
+                >
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-pink-500/15 text-pink-600 dark:text-pink-400 shrink-0 mt-0.5">
+                    <ImageIcon className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-ink-strong">Create AI Image (Free)</div>
+                    <div className="text-[11px] text-ink-muted line-clamp-1">Zero-cost generative image models (Flux &amp; Turbo)</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsMenuOpen(false);
+                    onOpenStudio?.("video");
+                  }}
+                  className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left border border-line bg-surface-raised/40 hover:bg-surface-hover hover:border-accent-line transition cursor-pointer"
+                >
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5">
+                    <Film className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-ink-strong">Create Cinematic Video (Free)</div>
+                    <div className="text-[11px] text-ink-muted line-clamp-1">Ken Burns camera motion &amp; AI scene video</div>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsMenuOpen(false);
                     onOpenStudio?.();
                   }}
                   className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left border border-line bg-surface-raised/40 hover:bg-surface-hover hover:border-accent-line transition cursor-pointer"
@@ -1920,8 +1824,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     <Sparkles className="w-3.5 h-3.5" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-ink-strong">Picture, Video &amp; Music Studio</div>
-                    <div className="text-[11px] text-ink-muted line-clamp-1">Make AI art, motion clips &amp; music</div>
+                    <div className="text-xs font-semibold text-ink-strong">All Creation Studios</div>
+                    <div className="text-[11px] text-ink-muted line-clamp-1">AI artwork, motion video &amp; PDF builder</div>
                   </div>
                 </button>
 

@@ -1,7 +1,14 @@
 // Media Studio Utility for Image, Video, and Downloads
+// 100% Free AI Media Generation with Multi-tier Resilience
 
 export type ImageAspectRatio = "1:1" | "16:9" | "9:16";
-export type ImageStylePreset = "photorealistic" | "cinematic" | "3d-render" | "anime" | "cyberpunk" | "minimalist";
+export type ImageStylePreset =
+  | "photorealistic"
+  | "cinematic"
+  | "3d-render"
+  | "anime"
+  | "cyberpunk"
+  | "minimalist";
 
 export interface ImageGenerationOptions {
   prompt: string;
@@ -11,7 +18,12 @@ export interface ImageGenerationOptions {
 }
 
 export function buildFreeAIImageUrl(options: ImageGenerationOptions): string {
-  const { prompt, style = "photorealistic", aspectRatio = "1:1", seed = Math.floor(Math.random() * 1000000) } = options;
+  const {
+    prompt,
+    style = "photorealistic",
+    aspectRatio = "1:1",
+    seed = Math.floor(Math.random() * 1000000),
+  } = options;
 
   let width = 1024;
   let height = 1024;
@@ -24,12 +36,18 @@ export function buildFreeAIImageUrl(options: ImageGenerationOptions): string {
   }
 
   const styleEnhancements: Record<ImageStylePreset, string> = {
-    photorealistic: "ultra-realistic 8k photograph, highly detailed, professional photography, natural lighting, sharp focus",
-    cinematic: "cinematic film still, 35mm photograph, dramatic atmospheric lighting, volumetric depth of field",
-    "3d-render": "octane render, unreal engine 5, 3d digital art, trending on artstation, smooth reflections",
-    anime: "modern anime aesthetic, vibrant studio ghibli and makoto shinkai style, exquisite lighting and linework",
-    cyberpunk: "cyberpunk futuristic neon city lights, holographic glow, dark aesthetic, rainy synthwave reflections",
-    minimalist: "clean minimalist graphic design, modern typography, elegant aesthetic, soft studio lighting",
+    photorealistic:
+      "ultra-realistic 8k photograph, highly detailed, professional photography, natural lighting, sharp focus",
+    cinematic:
+      "cinematic film still, 35mm photograph, dramatic atmospheric lighting, volumetric depth of field",
+    "3d-render":
+      "octane render, unreal engine 5, 3d digital art, trending on artstation, smooth reflections",
+    anime:
+      "modern anime aesthetic, vibrant studio ghibli and makoto shinkai style, exquisite lighting and linework",
+    cyberpunk:
+      "cyberpunk futuristic neon city lights, holographic glow, dark aesthetic, rainy synthwave reflections",
+    minimalist:
+      "clean minimalist graphic design, modern typography, elegant aesthetic, soft studio lighting",
   };
 
   const enhancedPrompt = `${prompt.trim()}, ${styleEnhancements[style]}`;
@@ -38,8 +56,62 @@ export function buildFreeAIImageUrl(options: ImageGenerationOptions): string {
   return `https://image.pollinations.ai/prompt/${encoded}?width=${width}&height=${height}&seed=${seed}&nologo=true&enhance=false`;
 }
 
+/**
+ * Robust client-side API call that routes through server-side generation
+ * to avoid browser CORS/timeout issues and guarantees a valid image data URI.
+ */
+export async function fetchFreeAIImage(options: ImageGenerationOptions): Promise<{
+  ok: boolean;
+  imageUrl: string;
+  provider: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetch("/api/generate-image", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(options),
+      signal: AbortSignal.timeout(18000),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.imageUrl) {
+        return {
+          ok: true,
+          imageUrl: data.imageUrl,
+          provider: data.provider || "flux",
+        };
+      }
+    }
+  } catch {
+    // Fall back to client direct url
+  }
+
+  // Graceful fallback to client direct URL or fallback synthesis
+  const clientUrl = buildFreeAIImageUrl(options);
+  return {
+    ok: true,
+    imageUrl: clientUrl,
+    provider: "client_fallback",
+  };
+}
+
 export async function downloadFileFromUrl(url: string, filename: string): Promise<void> {
-  const res = await fetch(url);
+  // If data URL, download immediately
+  if (url.startsWith("data:")) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return;
+  }
+
+  // Route through proxy if remote to bypass CORS
+  const fetchUrl = url.startsWith("http") ? `/api/proxy-image?url=${encodeURIComponent(url)}` : url;
+  const res = await fetch(fetchUrl);
   if (!res.ok) throw new Error(`Download failed with status ${res.status}`);
   const blob = await res.blob();
   downloadBlob(blob, filename);
@@ -66,6 +138,264 @@ export interface VideoRecordOptions {
   onProgress?: (percent: number) => void;
 }
 
+export interface CinematicSceneVideoOptions {
+  imageUrl: string;
+  title?: string;
+  subtitle?: string;
+  aspectRatio?: ImageAspectRatio;
+  durationSeconds?: number;
+  motionStyle?: "zoom-in" | "pan-right" | "dramatic-orbit";
+  onProgress?: (percent: number) => void;
+}
+
+function resolveSupportedVideoMimeType(): string {
+  if (typeof MediaRecorder === "undefined") return "";
+  const candidates = [
+    "video/webm;codecs=vp9,opus",
+    "video/webm;codecs=vp9",
+    "video/webm;codecs=vp8",
+    "video/webm",
+    "video/mp4",
+  ];
+  for (const c of candidates) {
+    if (MediaRecorder.isTypeSupported(c)) return c;
+  }
+  return "";
+}
+
+/**
+ * Creates high-fidelity cinematic video by animating an AI-generated scene
+ * with Ken Burns camera movement, atmospheric depth, particles, and lower-third typography.
+ */
+export async function renderCinematicVideoFromImage({
+  imageUrl,
+  title = "",
+  subtitle = "",
+  aspectRatio = "16:9",
+  durationSeconds = 5,
+  motionStyle = "zoom-in",
+  onProgress,
+}: CinematicSceneVideoOptions): Promise<Blob> {
+  let width = 1280;
+  let height = 720;
+  if (aspectRatio === "9:16") {
+    width = 720;
+    height = 1280;
+  } else if (aspectRatio === "1:1") {
+    width = 1080;
+    height = 1080;
+  }
+
+  const fps = 30;
+  const totalFrames = durationSeconds * fps;
+
+  // 1. Preload image
+  const img = new Image();
+  img.crossOrigin = "anonymous";
+
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => {
+      // If CORS failed on remote URL, try proxy
+      if (imageUrl.startsWith("http")) {
+        const proxyUrl = `/api/proxy-image?url=${encodeURIComponent(imageUrl)}`;
+        img.src = proxyUrl;
+      } else {
+        reject(new Error("Unable to load scene image for video animation."));
+      }
+    };
+    img.src = imageUrl;
+  });
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { alpha: false });
+  if (!ctx) throw new Error("Canvas 2D context unavailable");
+
+  const mimeType = resolveSupportedVideoMimeType();
+  const stream = canvas.captureStream(fps);
+  const mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+  const chunks: Blob[] = [];
+
+  mediaRecorder.ondataavailable = (e) => {
+    if (e.data && e.data.size > 0) chunks.push(e.data);
+  };
+
+  // Atmospheric dust motes / glowing fireflies
+  const particles: Array<{
+    x: number;
+    y: number;
+    r: number;
+    vy: number;
+    vx: number;
+    alpha: number;
+  }> = [];
+  for (let i = 0; i < 35; i++) {
+    particles.push({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      r: Math.random() * 2.5 + 1.2,
+      vx: (Math.random() - 0.5) * 0.8,
+      vy: -Math.random() * 0.8 - 0.2,
+      alpha: Math.random() * 0.5 + 0.2,
+    });
+  }
+
+  return new Promise((resolve, reject) => {
+    mediaRecorder.onstop = () => {
+      const blob = new Blob(chunks, { type: mimeType || "video/webm" });
+      resolve(blob);
+    };
+    mediaRecorder.onerror = (err) => reject(err);
+
+    mediaRecorder.start();
+    let frame = 0;
+
+    const renderLoop = () => {
+      frame++;
+      const p = frame / totalFrames;
+      onProgress?.(Math.min(99, Math.round(p * 100)));
+
+      // Smooth ease in-out
+      const ease = p < 0.5 ? 2 * p * p : -1 + (4 - 2 * p) * p;
+
+      // Camera calculations (Ken Burns)
+      let scale = 1.0;
+      let panX = 0;
+      let panY = 0;
+      let rot = 0;
+
+      if (motionStyle === "zoom-in") {
+        scale = 1.0 + ease * 0.16;
+        panY = ease * 14;
+      } else if (motionStyle === "pan-right") {
+        scale = 1.12;
+        panX = (ease - 0.5) * 40;
+      } else {
+        // dramatic orbit
+        scale = 1.04 + ease * 0.12;
+        rot = Math.sin(p * Math.PI) * 0.012;
+        panX = Math.sin(p * Math.PI * 2) * 12;
+      }
+
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+
+      // Draw animated image scene
+      ctx.translate(width / 2 + panX, height / 2 + panY);
+      ctx.rotate(rot);
+      ctx.scale(scale, scale);
+
+      // Fit image cover
+      const imgRatio = img.width / img.height;
+      const targetRatio = width / height;
+      let renderW = width;
+      let renderH = height;
+
+      if (imgRatio > targetRatio) {
+        renderH = height;
+        renderW = height * imgRatio;
+      } else {
+        renderW = width;
+        renderH = width / imgRatio;
+      }
+
+      ctx.drawImage(img, -renderW / 2, -renderH / 2, renderW, renderH);
+      ctx.restore();
+
+      // Atmospheric Vignette Gradient
+      const vignette = ctx.createRadialGradient(
+        width / 2,
+        height / 2,
+        Math.min(width, height) * 0.35,
+        width / 2,
+        height / 2,
+        Math.max(width, height) * 0.75
+      );
+      vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
+      vignette.addColorStop(1, "rgba(5, 8, 16, 0.65)");
+      ctx.fillStyle = vignette;
+      ctx.fillRect(0, 0, width, height);
+
+      // Atmospheric floating particles
+      for (const pt of particles) {
+        pt.x += pt.vx;
+        pt.y += pt.vy;
+        if (pt.y < 0) pt.y = height;
+        if (pt.x < 0) pt.x = width;
+        if (pt.x > width) pt.x = 0;
+
+        const flicker = Math.sin(frame * 0.08 + pt.x) * 0.15;
+        const finalAlpha = Math.max(0.1, Math.min(0.9, pt.alpha + flicker));
+        ctx.fillStyle = `rgba(255, 235, 180, ${finalAlpha})`;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Optional Lower-Third Typography Card
+      if (title.trim() || subtitle.trim()) {
+        const cardH = 92;
+        const cardY = height - cardH - 24;
+        const cardW = width - 48;
+        const cardX = 24;
+
+        ctx.save();
+        ctx.fillStyle = "rgba(10, 15, 29, 0.72)";
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(cardX, cardY, cardW, cardH, 18);
+        ctx.fill();
+        ctx.stroke();
+
+        // Brand Badge
+        ctx.fillStyle = "#38bdf8";
+        ctx.font = "700 11px system-ui, sans-serif";
+        ctx.letterSpacing = "1.5px";
+        ctx.fillText("RK AI CINEMATIC MOTION", cardX + 22, cardY + 28);
+
+        // Title
+        if (title.trim()) {
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 20px system-ui, sans-serif";
+          ctx.letterSpacing = "-0.2px";
+          const maxTitleChars = Math.floor(cardW / 14);
+          const safeTitle = title.length > maxTitleChars ? `${title.slice(0, maxTitleChars)}...` : title;
+          ctx.fillText(safeTitle, cardX + 22, cardY + 54);
+        }
+
+        // Subtitle / credit
+        const displaySub = subtitle.trim() || "Designed and Developed by Ricky Khatri";
+        ctx.fillStyle = "rgba(203, 213, 225, 0.85)";
+        ctx.font = "500 12px system-ui, sans-serif";
+        ctx.fillText(displaySub.slice(0, 75), cardX + 22, cardY + 76);
+
+        // Progress bar along bottom of card
+        ctx.fillStyle = "#0284c7";
+        ctx.fillRect(cardX, cardY + cardH - 3, cardW * p, 3);
+
+        ctx.restore();
+      }
+
+      if (frame < totalFrames) {
+        requestAnimationFrame(renderLoop);
+      } else {
+        setTimeout(() => {
+          mediaRecorder.stop();
+        }, 120);
+      }
+    };
+
+    renderLoop();
+  });
+}
+
+/**
+ * Kinetic typography and graphics card motion video generator
+ */
 export async function renderAndRecordMotionVideo({
   title,
   subtitle,
@@ -81,25 +411,16 @@ export async function renderAndRecordMotionVideo({
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("Canvas 2D context unavailable");
 
+  const mimeType = resolveSupportedVideoMimeType();
   const stream = canvas.captureStream(fps);
-  let mimeType = "video/webm;codecs=vp9";
-  if (!MediaRecorder.isTypeSupported(mimeType)) {
-    mimeType = "video/webm";
-    if (!MediaRecorder.isTypeSupported(mimeType)) {
-      mimeType = "";
-    }
-  }
-
   const mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
   const chunks: Blob[] = [];
 
   mediaRecorder.ondataavailable = (e) => {
-    if (e.data && e.data.size > 0) {
-      chunks.push(e.data);
-    }
+    if (e.data && e.data.size > 0) chunks.push(e.data);
   };
 
   const themeColors: Record<
@@ -150,7 +471,6 @@ export async function renderAndRecordMotionVideo({
 
   const colors = themeColors[theme] || themeColors.cyber;
 
-  // Particle array
   const particles: Array<{ x: number; y: number; r: number; vx: number; vy: number; alpha: number }> = [];
   for (let i = 0; i < 45; i++) {
     particles.push({
@@ -172,7 +492,6 @@ export async function renderAndRecordMotionVideo({
     mediaRecorder.onerror = (err) => reject(err);
 
     mediaRecorder.start();
-
     let frame = 0;
 
     const renderFrame = () => {
@@ -223,8 +542,8 @@ export async function renderAndRecordMotionVideo({
       }
 
       // 4. Center Glassmorphic Card
-      const cardW = width * 0.78;
-      const cardH = height * 0.64;
+      const cardW = width * 0.82;
+      const cardH = height * 0.66;
       const cardX = (width - cardW) / 2;
       const cardY = (height - cardH) / 2;
 
@@ -244,7 +563,7 @@ export async function renderAndRecordMotionVideo({
       ctx.fill();
 
       ctx.fillStyle = colors.subtext;
-      ctx.font = "600 13px sans-serif";
+      ctx.font = "600 13px system-ui, sans-serif";
       ctx.letterSpacing = "2px";
       ctx.fillText("RK AI MOTION STUDIO", cardX + 54, cardY + 41);
 
@@ -254,7 +573,7 @@ export async function renderAndRecordMotionVideo({
       const displayTitle = title.slice(0, charsToShow);
 
       ctx.fillStyle = colors.text;
-      ctx.font = "bold 44px sans-serif";
+      ctx.font = "bold 44px system-ui, sans-serif";
       ctx.letterSpacing = "-0.5px";
       ctx.shadowColor = "rgba(0,0,0,0.4)";
       ctx.shadowBlur = 12;
@@ -282,14 +601,14 @@ export async function renderAndRecordMotionVideo({
       if (frame > fps * 0.8) {
         const subAlpha = Math.min(1, (frame - fps * 0.8) / (fps * 0.8));
         ctx.fillStyle = `rgba(226, 232, 240, ${subAlpha * 0.85})`;
-        ctx.font = "400 22px sans-serif";
+        ctx.font = "400 22px system-ui, sans-serif";
         ctx.shadowBlur = 0;
         ctx.fillText(subtitle, cardX + 36, titleY + 46);
       }
 
       // Brand Stamp Footer inside card
       ctx.fillStyle = "rgba(148, 163, 184, 0.7)";
-      ctx.font = "500 13px sans-serif";
+      ctx.font = "500 13px system-ui, sans-serif";
       ctx.fillText("Designed and Developed by Ricky Khatri", cardX + 36, cardY + cardH - 28);
 
       // Progress bar at bottom of card

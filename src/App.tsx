@@ -140,6 +140,7 @@ export default function App() {
   const [deepResearchTopic, setDeepResearchTopic] = useState("");
   const [ringingAlarm, setRingingAlarm] = useState<AlarmItem | null>(null);
   const [studioTab, setStudioTab] = useState<"image" | "video" | "pdf">("image");
+  const [studioPrompt, setStudioPrompt] = useState("");
   const [filesOpen, setFilesOpen] = useState(false);
   const [filesTab, setFilesTab] = useState<FileWorkspaceTab>("create");
   const [filesFormat, setFilesFormat] = useState<CreateFormat>("xlsx");
@@ -492,10 +493,14 @@ export default function App() {
     setUseMcp(settings.useMcpByDefault !== false);
   }, [settings.defaultModel, settings.useSearchByDefault, settings.useMcpByDefault]);
 
-  const handleOpenStudio = useCallback((tab: "image" | "video" | "pdf" = "image") => {
-    setStudioTab(tab);
-    setStudioOpen(true);
-  }, []);
+  const handleOpenStudio = useCallback(
+    (tab: "image" | "video" | "pdf" = "image", initialPrompt?: string) => {
+      setStudioTab(tab);
+      setStudioPrompt(initialPrompt || "");
+      setStudioOpen(true);
+    },
+    []
+  );
 
   const handleOpenFiles = useCallback(
     (tab: FileWorkspaceTab = "create", format: CreateFormat = "xlsx") => {
@@ -1718,6 +1723,7 @@ export default function App() {
         onClose={() => setStudioOpen(false)}
         activeThread={activeThread}
         initialTab={studioTab}
+        initialPrompt={studioPrompt}
         onShare={(payload) => setSharePayload(payload)}
       />
 
