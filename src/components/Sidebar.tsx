@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import {
   AlarmClock,
   Check,
+  Compass,
   Download,
   FileSpreadsheet,
   FileText,
@@ -47,6 +48,7 @@ interface SidebarProps {
   onOpenGoogleSearch?: () => void;
   onOpenEventsAlarms?: (tab?: "alarms" | "events") => void;
   onOpenBooking?: (tab?: "railways" | "bus" | "flights" | "hotels") => void;
+  onOpenTour?: () => void;
   activeAlarmCount?: number;
 }
 
@@ -81,6 +83,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenGoogleSearch,
   onOpenEventsAlarms,
   onOpenBooking,
+  onOpenTour,
   activeAlarmCount = 0,
 }) => {
   const { openLink } = useInAppBrowser();
@@ -250,12 +253,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       <aside
         aria-label="Conversation history"
-        className={`fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col border-r border-line bg-sidebar transition-transform duration-200 ease-out lg:static lg:translate-x-0 ${
+        className={`rk-sidebar-scroll fixed inset-y-0 left-0 z-50 flex w-[280px] shrink-0 flex-col border-r border-line bg-sidebar transition-transform duration-200 ease-out lg:static lg:translate-x-0 ${
           isOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        {/* Top Brand + New Chat */}
-        <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-3">
+        {/* Top Brand (sticky on scroll so mobile close button stays reachable) */}
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 bg-sidebar/95 backdrop-blur-sm px-4 pt-4 pb-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <RkLogo size={30} />
             <span className="font-display text-lg font-bold tracking-tight text-ink-strong whitespace-nowrap">
@@ -272,7 +275,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        <div className="px-3 pb-3 space-y-2.5">
+        <div className="px-3 pb-3 space-y-2.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -298,10 +301,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        {/* Thread Lists */}
-        <div className="flex-1 overflow-y-auto px-2.5 py-1 space-y-4">
+        {/* Thread Lists (flows naturally inside the full scrollable sidebar) */}
+        <div className="grow shrink-0 px-2.5 py-1 space-y-4">
           {filtered.length === 0 ? (
-            <div className="px-3 py-8 text-center text-xs text-ink-muted">
+            <div className="px-3 py-6 text-center text-xs text-ink-muted">
               {threads.length === 0
                 ? "Your saved conversations will appear here."
                 : "No conversations match your search."}
@@ -329,8 +332,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
         </div>
 
-        {/* Footer Controls + Install + Credit */}
-        <div className="border-t border-line p-3 space-y-2 pb-safe">
+        {/* Footer Controls + Install + Ads + Credit */}
+        <div className="shrink-0 border-t border-line p-3 space-y-2 pb-safe">
           <PWAInstallButton />
 
           <div className="grid grid-cols-2 gap-2">
@@ -427,6 +430,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span>Settings</span>
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              onOpenTour?.();
+              onClose();
+            }}
+            className="flex w-full min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-line bg-surface px-2.5 text-xs font-semibold text-ink-strong hover:bg-surface-hover hover:border-accent-line active:scale-[0.98] transition cursor-pointer whitespace-nowrap"
+          >
+            <Compass className="w-3.5 h-3.5 text-accent-text shrink-0" />
+            <span>App Tour &amp; Guide</span>
+          </button>
 
           <AdsenseBanner placement="sidebar" />
 

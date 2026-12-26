@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import {
   AlertCircle,
   Check,
+  Compass,
   Download,
   Loader2,
   Moon,
@@ -27,6 +28,7 @@ interface SettingsModalProps {
   onUpdateSettings: (next: Partial<ChatSettings>) => void;
   onExportAll: () => void;
   onClearAllChats: () => void;
+  onOpenTour?: () => void;
   totalChats: number;
 }
 
@@ -137,6 +139,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateSettings,
   onExportAll,
   onClearAllChats,
+  onOpenTour,
   totalChats,
 }) => {
   const { openLink } = useInAppBrowser();
@@ -513,7 +516,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span aria-hidden="true">·</span>
               <span>Local offline storage active</span>
             </div>
-            <PWAInstallButton />
+            <div className="flex flex-wrap items-center gap-2.5">
+              <PWAInstallButton />
+              {onOpenTour && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenTour();
+                  }}
+                  className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line bg-surface px-3.5 text-xs font-semibold text-ink-strong hover:bg-surface-hover hover:border-accent-line transition cursor-pointer"
+                >
+                  <Compass className="w-3.5 h-3.5 text-accent-text shrink-0" />
+                  <span>Open App Tour</span>
+                </button>
+              )}
+            </div>
             {!isInstalled && !isInstallable && !isIOS && (
               <p className="text-xs text-ink-muted">
                 To install on desktop or Android, use your browser&apos;s address bar install icon or menu &rarr; Install Rk Ai.

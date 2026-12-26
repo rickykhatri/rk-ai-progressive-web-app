@@ -383,6 +383,17 @@
   touch-action: pan-y;
 }
 
+.rk-sidebar-scroll {
+  height: 100%;
+  max-height: 100% !important;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+}
+
 .composer-scrim {
   background: linear-gradient(to top, var(--rk-canvas) 68%, transparent 100%);
 }

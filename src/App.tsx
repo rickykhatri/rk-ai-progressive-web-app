@@ -3,6 +3,7 @@ import { DEFAULT_PERSONAS } from "./data/assistants";
 import { useOnlineStatus } from "./hooks/useOnlineStatus";
 import { useTheme } from "./hooks/useTheme";
 import { AssistantsModal } from "./components/AssistantsModal";
+import { AppTourModal } from "./components/AppTourModal";
 import { ChatViewport } from "./components/ChatViewport";
 import {
   AlarmRingingOverlay,
@@ -55,6 +56,7 @@ const STORAGE_SETTINGS_KEY = "rk_ai_settings_v4";
 const LEGACY_SETTINGS_KEY = "rk_ai_settings_v3";
 const STORAGE_CUSTOM_PERSONAS_KEY = "rk_ai_custom_personas_v1";
 const STORAGE_ALARMS_KEY = "rk_ai_alarms_v1";
+const STORAGE_INSTALLED_TOUR_KEY = "rk_ai_tour_installed_seen_v1";
 
 const DEFAULT_SETTINGS: ChatSettings = {
   defaultModel: "gemini-3.5-flash-lite",
@@ -142,6 +144,8 @@ export default function App() {
   const [filesTab, setFilesTab] = useState<FileWorkspaceTab>("create");
   const [filesFormat, setFilesFormat] = useState<CreateFormat>("xlsx");
   const [sharePayload, setSharePayload] = useState<SharePayload | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourLaunchedOnInstall, setTourLaunchedOnInstall] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [streamStatus, setStreamStatus] = useState<string>("Generating...");
 
@@ -174,6 +178,36 @@ export default function App() {
       document.head.appendChild(ogUrl);
     }
     ogUrl.content = currentUrl;
+  }, []);
+
+  useEffect(() => {
+    const isStandalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.matchMedia("(display-mode: window-controls-overlay)").matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+
+    const launchInstallTourIfFirstTime = () => {
+      try {
+        if (localStorage.getItem(STORAGE_INSTALLED_TOUR_KEY) === "1") return;
+        localStorage.setItem(STORAGE_INSTALLED_TOUR_KEY, "1");
+      } catch {
+        // ignore storage errors
+      }
+      setTourLaunchedOnInstall(true);
+      setTourOpen(true);
+    };
+
+    if (isStandalone) {
+      launchInstallTourIfFirstTime();
+    }
+
+    const handleAppInstalled = () => {
+      launchInstallTourIfFirstTime();
+    };
+    window.addEventListener("appinstalled", handleAppInstalled);
+    return () => {
+      window.removeEventListener("appinstalled", handleAppInstalled);
+    };
   }, []);
 
   useEffect(() => {
@@ -1551,6 +1585,10 @@ export default function App() {
           setBookingPrefill(tab ? { tab } : null);
           setBookingOpen(true);
         }}
+        onOpenTour={() => {
+          setTourLaunchedOnInstall(false);
+          setTourOpen(true);
+        }}
         activeAlarmCount={activeAlarmCount}
       />
 
@@ -1598,6 +1636,10 @@ export default function App() {
         onOpenDeepResearch={(topic) => {
           setDeepResearchTopic(topic || "");
           setDeepResearchOpen(true);
+        }}
+        onOpenTour={() => {
+          setTourLaunchedOnInstall(false);
+          setTourOpen(true);
         }}
         activeAlarmCount={activeAlarmCount}
         activeMediaId={activeMediaId}
@@ -1664,6 +1706,10 @@ export default function App() {
           setThreads([]);
           setActiveThreadId(null);
         }}
+        onOpenTour={() => {
+          setTourLaunchedOnInstall(false);
+          setTourOpen(true);
+        }}
         totalChats={threads.length}
       />
 
@@ -1729,6 +1775,23 @@ export default function App() {
       <ShareModal
         payload={sharePayload}
         onClose={() => setSharePayload(null)}
+      />
+
+      <AppTourModal
+        isOpen={tourOpen}
+        onClose={() => setTourOpen(false)}
+        launchedOnInstall={tourLaunchedOnInstall}
+        onOpenGoogleSearch={() => {
+          setGoogleSearchQuery("");
+          setGoogleSearchOpen(true);
+        }}
+        onOpenDeepResearch={() => {
+          setDeepResearchTopic("");
+          setDeepResearchOpen(true);
+        }}
+        onOpenFiles={() => handleOpenFiles("create", "xlsx")}
+        onOpenStudio={() => handleOpenStudio()}
+        onOpenEventsAlarms={() => handleOpenEventsAlarms("alarms")}
       />
       </div>
     </InAppBrowserProvider>

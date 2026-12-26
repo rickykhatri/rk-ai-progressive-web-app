@@ -6,6 +6,7 @@ import {
   BookOpen,
   Bus,
   Check,
+  Compass,
   Copy,
   Download,
   ExternalLink,
@@ -99,6 +100,7 @@ interface ChatViewportProps {
   onOpenEventsAlarms?: (tab?: "alarms" | "events") => void;
   onOpenBooking?: (prefill?: BookingPrefill) => void;
   onOpenDeepResearch?: (topic?: string) => void;
+  onOpenTour?: () => void;
   activeAlarmCount?: number;
   musicPlayerSlot?: React.ReactNode;
   activeMediaId?: string | null;
@@ -296,6 +298,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
   onOpenEventsAlarms,
   onOpenBooking,
   onOpenDeepResearch,
+  onOpenTour,
   activeAlarmCount = 0,
   musicPlayerSlot,
   activeMediaId = null,
@@ -605,6 +608,13 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
         icon: Sparkles,
         action: () => onOpenStudio?.(),
       },
+      {
+        cmd: "/tour",
+        label: "App Tour & Guide",
+        desc: "Interactive walkthrough of Rk Ai features",
+        icon: Compass,
+        action: () => onOpenTour?.(),
+      },
     ],
     [
       onOpenDeepResearch,
@@ -613,6 +623,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       onOpenEventsAlarms,
       onOpenBooking,
       onOpenStudio,
+      onOpenTour,
     ]
   );
 
@@ -820,6 +831,18 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             <Sparkles className="w-3.5 h-3.5 text-accent-text shrink-0" />
             <span className="hidden md:inline">Studio</span>
           </button>
+          {onOpenTour && (
+            <button
+              type="button"
+              onClick={onOpenTour}
+              title="Open App Tour"
+              aria-label="Open App Tour"
+              className="min-h-[40px] px-2.5 sm:px-3 flex items-center gap-1.5 rounded-xl border border-line bg-surface text-xs font-medium text-ink hover:bg-surface-hover hover:border-accent-line active:scale-[0.98] transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Compass className="w-3.5 h-3.5 text-accent-text shrink-0" />
+              <span className="hidden md:inline">Tour</span>
+            </button>
+          )}
           <div className="hidden lg:block shrink-0">
             <PWAInstallButton compact />
           </div>
@@ -1901,6 +1924,25 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                     <div className="text-[11px] text-ink-muted line-clamp-1">Make AI art, motion clips &amp; music</div>
                   </div>
                 </button>
+
+                {onOpenTour && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolsMenuOpen(false);
+                      onOpenTour();
+                    }}
+                    className="w-full flex items-start gap-2.5 p-2 rounded-xl text-left border border-line bg-surface-raised/40 hover:bg-surface-hover hover:border-accent-line transition cursor-pointer"
+                  >
+                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent-soft text-accent-text shrink-0 mt-0.5">
+                      <Compass className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-ink-strong">App Tour &amp; Guide</div>
+                      <div className="text-[11px] text-ink-muted line-clamp-1">Step-by-step walkthrough of features</div>
+                    </div>
+                  </button>
+                )}
               </div>
             </div>
           </div>

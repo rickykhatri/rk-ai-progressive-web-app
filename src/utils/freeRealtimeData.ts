@@ -459,7 +459,12 @@ export async function getFreeRealtimeData(query: string): Promise<RealtimeDataRe
   const fallbackMarkdown =
     fallbackSections.length > 0
       ? `Here are the latest details I fetched across the global web for **${cleanedSearchQuery}**:\n\n${fallbackSections.join("\n\n")}`
-      : undefined;
+      : uniqueSources.length > 0
+        ? `Here are the top web sources and reference links found for **${cleanedSearchQuery}**:\n\n${uniqueSources
+            .slice(0, 6)
+            .map((s) => `- **[${s.title}](${s.url})**`)
+            .join("\n")}`
+        : undefined;
 
   return {
     hasData: true,
