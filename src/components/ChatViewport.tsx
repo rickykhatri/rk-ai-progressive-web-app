@@ -738,7 +738,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
 
   return (
     <div
-      className="relative flex flex-1 flex-col min-w-0 min-h-0 h-full overflow-hidden bg-canvas transition-colors duration-200"
+      className="rk-chat-viewport bg-canvas transition-colors duration-200"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDragging(true);
@@ -878,15 +878,15 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       )}
 
       {/* Main Message Scroll Area */}
-      <main className="flex-1 min-h-0 overflow-y-auto px-4 py-3 sm:px-6 overscroll-contain">
+      <main className="rk-chat-scroll px-3.5 py-3 sm:px-6 overscroll-contain">
         {messages.length === 0 ? (
-          <div className="mx-auto flex max-w-3xl flex-col items-center justify-center pt-2 sm:pt-6 pb-6">
+          <div className="mx-auto flex max-w-3xl flex-col items-center justify-center pt-1 sm:pt-6 pb-6">
             <RkLogo size={54} className="shadow-lg shadow-black/15 rounded-2xl" />
             <h2 className="mt-4 font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink-strong text-center text-balance">
               How can Rk Ai help today?
             </h2>
-            <p className="mt-1.5 text-sm text-ink-muted text-center">
-              Fast, offline-ready Smart Chat PWA · Designed and Developed by{" "}
+            <p className="mt-1.5 text-sm text-ink-muted text-center max-w-xl">
+              AI Chat, AI Mode &amp; Deep Search with free PDF, Word, Excel, Image &amp; Video tools · Designed and Developed by{" "}
               <a
                 href="https://rickykhatri.github.io/ricky-khatri-cv/"
                 onClick={(e) => {
@@ -925,7 +925,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
               <div className="flex items-center justify-between px-1">
                 <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">
                   <Sparkles className="w-3.5 h-3.5 text-accent-text" />
-                  <span>Power Intelligence &amp; Studios</span>
+                  <span>AI Mode, Deep Search &amp; Creation Studios</span>
                 </div>
                 <button
                   type="button"
@@ -949,14 +949,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-sm font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
-                        Deep Research Report
+                        Deep Search &amp; Research
                       </span>
                       <span className="text-[10px] uppercase font-bold text-blue-600 dark:text-blue-400 bg-blue-500/15 px-1.5 py-0.5 rounded-md shrink-0">
                         In-Depth
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-ink-muted leading-relaxed line-clamp-2">
-                      Detailed study on any topic with sources and citations synthesized into an organized report.
+                      Multi-step AI Deep Search across web &amp; academic sources with structured reports and citations.
                     </p>
                   </div>
                 </button>
@@ -973,14 +973,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-sm font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
-                        Google Search Hub
+                        AI Mode &amp; Google Search
                       </span>
                       <span className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 px-1.5 py-0.5 rounded-md shrink-0">
                         Live
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-ink-muted leading-relaxed line-clamp-2">
-                      Find real-time information from Google, Wikipedia summaries, and books.
+                      Search the live web in AI Mode for instant answers, news, Wikipedia summaries, and books.
                     </p>
                   </div>
                 </button>
@@ -997,14 +997,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-sm font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
-                        Excel, Word &amp; PDF Studio
+                        PDF, Word &amp; Excel Studio
                       </span>
                       <span className="text-[10px] uppercase font-bold text-amber-600 dark:text-amber-400 bg-amber-500/15 px-1.5 py-0.5 rounded-md shrink-0">
                         Free
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-ink-muted leading-relaxed line-clamp-2">
-                      Create and download custom spreadsheets, formatted Word docs, and clean PDFs.
+                      Create, read, and export Excel spreadsheets (XLSX), Word docs (DOCX), and PDFs free.
                     </p>
                   </div>
                 </button>
@@ -1021,14 +1021,14 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1">
                       <span className="text-sm font-semibold text-ink-strong group-hover:text-accent-text transition-colors">
-                        Pictures, Videos &amp; Music
+                        Create Images, Videos &amp; Music
                       </span>
                       <span className="text-[10px] uppercase font-bold text-purple-600 dark:text-purple-400 bg-purple-500/15 px-1.5 py-0.5 rounded-md shrink-0">
                         Creative
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-ink-muted leading-relaxed line-clamp-2">
-                      Generate AI images, motion video concepts, and ambient background music.
+                      Create AI images, storyboard video scenes, and generate ambient background music.
                     </p>
                   </div>
                 </button>
@@ -1681,12 +1681,12 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
       {musicPlayerSlot}
 
       {/* Bottom Composer: Always visible at bottom like ChatGPT */}
-      <footer className="shrink-0 w-full z-20 pb-safe pt-1.5 composer-scrim px-3 sm:px-6">
+      <footer className="sticky bottom-0 shrink-0 w-full z-20 pb-safe pt-1.5 composer-scrim px-2.5 sm:px-6">
         {/* Floating Tools Menu Popover */}
         {toolsMenuOpen && (
           <div
             ref={toolsMenuRef}
-            className="mx-auto max-w-3xl mb-2 rounded-2xl border border-line bg-surface p-3.5 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-150"
+            className="mx-auto max-w-3xl mb-2 max-h-[55vh] overflow-y-auto overscroll-contain rounded-2xl border border-line bg-surface p-3.5 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-150"
           >
             <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-line">
               <div className="flex items-center gap-2">
@@ -2079,8 +2079,8 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
           </div>
 
           {/* Primary Bottom Actions Bar */}
-          <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5">
-            <div className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto no-scrollbar py-0.5">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-2.5 pb-2 sm:pb-2.5">
+            <div className="flex items-center gap-0.5 sm:gap-1 min-w-0 flex-1 overflow-x-auto no-scrollbar py-0.5">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -2098,7 +2098,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 onClick={() => setToolsMenuOpen((prev) => !prev)}
                 title="Explore all tools (Research Reports, Google Search, Excel & Docs, Alarms, Booking)"
                 aria-label="Explore all Rk Ai tools"
-                className={`min-h-[36px] px-2.5 flex items-center gap-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer shrink-0 ${
+                className={`min-h-[36px] px-2 sm:px-2.5 flex items-center gap-1 sm:gap-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer shrink-0 ${
                   toolsMenuOpen
                     ? "bg-accent text-white border-accent shadow-xs"
                     : "border-line bg-surface-raised text-ink-strong hover:bg-surface-hover hover:border-accent-line"
@@ -2118,7 +2118,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 onClick={() => fileInputRef.current?.click()}
                 title="Attach any file (Excel, Word, CSV, PDF, Image, Code) to read & explain"
                 aria-label="Attach file"
-                className="min-h-[36px] px-2.5 flex items-center justify-center gap-1.5 rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer shrink-0"
+                className="min-h-[36px] px-2 sm:px-2.5 flex items-center justify-center gap-1.5 rounded-xl text-ink-muted hover:bg-surface-hover hover:text-ink-strong transition cursor-pointer shrink-0"
               >
                 <Paperclip className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline text-xs font-medium">Attach</span>
@@ -2130,7 +2130,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                 onClick={onToggleSearch}
                 title={useSearch ? "Live Web Search: ON" : "Turn ON Live Real-Time Web"}
                 aria-label="Toggle live web search"
-                className={`min-h-[36px] flex items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition cursor-pointer shrink-0 ${
+                className={`min-h-[36px] flex items-center gap-1 sm:gap-1.5 rounded-xl px-2 sm:px-2.5 text-xs font-medium transition cursor-pointer shrink-0 ${
                   useSearch
                     ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 font-semibold"
                     : "text-ink-muted hover:bg-surface-hover hover:text-ink-strong"
@@ -2166,7 +2166,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
             </div>
 
             {/* Right Controls: Model Selector + Voice + Send */}
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               {/* Segmented Model Switcher */}
               <div
                 role="group"
@@ -2177,7 +2177,7 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   type="button"
                   onClick={() => onChangeModel("gemini-3.5-flash-lite")}
                   title="Quick: Fast everyday answers"
-                  className={`min-h-[30px] rounded-lg px-2.5 text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[30px] rounded-lg px-1.5 sm:px-2.5 text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
                     activeModel === "gemini-3.5-flash-lite"
                       ? "bg-surface text-ink-strong shadow-xs font-semibold"
                       : "text-ink-muted hover:text-ink-strong"
@@ -2189,19 +2189,20 @@ export const ChatViewport: React.FC<ChatViewportProps> = ({
                   type="button"
                   onClick={() => onChangeModel("gemini-helium")}
                   title="Balanced: Smart reasoning for most tasks"
-                  className={`min-h-[30px] rounded-lg px-2.5 text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[30px] rounded-lg px-1.5 sm:px-2.5 text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
                     activeModel === "gemini-helium"
                       ? "bg-surface text-ink-strong shadow-xs font-semibold"
                       : "text-ink-muted hover:text-ink-strong"
                   }`}
                 >
-                  Balanced
+                  <span className="sm:hidden">Bal</span>
+                  <span className="hidden sm:inline">Balanced</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onChangeModel("gemini-4-hydrogen")}
                   title="Deep: In-depth problem solving & analysis"
-                  className={`min-h-[30px] rounded-lg px-2.5 text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[30px] rounded-lg px-1.5 sm:px-2.5 text-[11px] font-medium transition cursor-pointer whitespace-nowrap ${
                     activeModel === "gemini-4-hydrogen"
                       ? "bg-surface text-ink-strong shadow-xs font-semibold"
                       : "text-ink-muted hover:text-ink-strong"

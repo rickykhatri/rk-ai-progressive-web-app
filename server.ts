@@ -1669,6 +1669,43 @@ async function startServer() {
     }
   });
 
+  app.get("/robots.txt", (req: Request, res: Response) => {
+    const proto = (req.headers["x-forwarded-proto"] as string)?.split(",")[0]?.trim() || req.protocol || "https";
+    const host = req.get("host");
+    const baseUrl = process.env.APP_URL?.trim().replace(/\/$/, "") || (host ? `${proto}://${host}` : "");
+    res.type("text/plain; charset=utf-8");
+    res.send(
+      [
+        "User-agent: *",
+        "Allow: /",
+        "Disallow: /api/",
+        "",
+        baseUrl ? `Sitemap: ${baseUrl}/sitemap.xml` : "Sitemap: /sitemap.xml",
+      ].join("\n")
+    );
+  });
+
+  app.get("/sitemap.xml", (req: Request, res: Response) => {
+    const proto = (req.headers["x-forwarded-proto"] as string)?.split(",")[0]?.trim() || req.protocol || "https";
+    const host = req.get("host");
+    const baseUrl =
+      process.env.APP_URL?.trim().replace(/\/$/, "") ||
+      (host ? `${proto}://${host}` : "https://rickykhatri.github.io");
+    const lastmod = new Date().toISOString().split("T")[0];
+    res.type("application/xml; charset=utf-8");
+    res.send(
+      `<?xml version="1.0" encoding="UTF-8"?>\n` +
+        `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+        `  <url>\n` +
+        `    <loc>${baseUrl}/</loc>\n` +
+        `    <lastmod>${lastmod}</lastmod>\n` +
+        `    <changefreq>weekly</changefreq>\n` +
+        `    <priority>1.0</priority>\n` +
+        `  </url>\n` +
+        `</urlset>\n`
+    );
+  });
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({

@@ -27,8 +27,8 @@ export const AdsenseBanner: React.FC<AdsenseBannerProps> = ({
 
   if (placement === "composer") {
     return (
-      <div className="mx-auto max-w-3xl px-3 sm:px-6 pt-1 pb-1">
-        <div className="relative rounded-xl border border-line bg-surface-raised/40 px-3 py-1.5 overflow-hidden min-h-[50px] flex items-center justify-center">
+      <div className="mx-auto max-w-3xl px-2 sm:px-6 pt-1 pb-1">
+        <div className="relative rounded-xl border border-line bg-surface-raised/40 px-3 py-1.5 overflow-x-clip flex items-center justify-center">
           <div className="absolute top-1 left-2 text-[9px] uppercase tracking-wider text-ink-muted select-none">
             Sponsored Ad
           </div>
@@ -47,8 +47,8 @@ export const AdsenseBanner: React.FC<AdsenseBannerProps> = ({
               style={{ display: "block", textAlign: "center" }}
               data-ad-client="ca-pub-8095019692187403"
               data-ad-slot={slot}
-              data-ad-format="auto"
-              data-full-width-responsive="true"
+              data-ad-format="horizontal"
+              data-full-width-responsive="false"
             />
           </div>
         </div>
@@ -57,7 +57,7 @@ export const AdsenseBanner: React.FC<AdsenseBannerProps> = ({
   }
 
   return (
-    <div className="relative rounded-xl border border-line bg-surface p-3 space-y-1.5 overflow-hidden">
+    <div className="relative rounded-xl border border-line bg-surface p-3 space-y-1.5 overflow-x-clip">
       <div className="flex items-center justify-between text-[9px] uppercase tracking-wider text-ink-muted">
         <span className="flex items-center gap-1 font-semibold text-accent-text">
           <Sparkles className="w-3 h-3" />
@@ -72,7 +72,7 @@ export const AdsenseBanner: React.FC<AdsenseBannerProps> = ({
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
-      <div className="w-full min-h-[90px] flex items-center justify-center">
+      <div className="w-full min-h-[70px] flex items-center justify-center">
         <ins
           ref={adRef}
           className="adsbygoogle"
@@ -80,7 +80,7 @@ export const AdsenseBanner: React.FC<AdsenseBannerProps> = ({
           data-ad-client="ca-pub-8095019692187403"
           data-ad-slot={slot}
           data-ad-format="auto"
-          data-full-width-responsive="true"
+          data-full-width-responsive="false"
         />
       </div>
     </div>

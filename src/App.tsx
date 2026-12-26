@@ -150,11 +150,50 @@ export default function App() {
   const [activeMediaIndex, setActiveMediaIndex] = useState(0);
   const [activeMediaPlaying, setActiveMediaPlaying] = useState(false);
 
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const alarmsRef = useRef<AlarmItem[]>(alarms);
   alarmsRef.current = alarms;
   const isOnline = useOnlineStatus();
   useTheme(settings.theme);
+
+  useEffect(() => {
+    const currentUrl = `${window.location.origin}${window.location.pathname}`;
+    const canonical = document.getElementById("canonical-link") as HTMLLinkElement | null;
+    if (canonical) {
+      canonical.href = currentUrl;
+    }
+    const ogUrl = document.getElementById("og-url-meta") as HTMLMetaElement | null;
+    if (ogUrl) {
+      ogUrl.content = currentUrl;
+    }
+  }, []);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const syncViewport = () => {
+      const el = shellRef.current;
+      if (!el) return;
+      // Only override height when soft keyboard or browser chrome shrinks visualViewport
+      if (Math.abs(vv.height - window.innerHeight) > 40 || vv.offsetTop > 0) {
+        el.style.height = `${vv.height}px`;
+        el.style.top = `${vv.offsetTop}px`;
+        el.style.bottom = "auto";
+      } else {
+        el.style.height = "";
+        el.style.top = "";
+        el.style.bottom = "";
+      }
+    };
+    syncViewport();
+    vv.addEventListener("resize", syncViewport);
+    vv.addEventListener("scroll", syncViewport);
+    return () => {
+      vv.removeEventListener("resize", syncViewport);
+      vv.removeEventListener("scroll", syncViewport);
+    };
+  }, []);
 
   const allPersonas = useMemo(
     () => [...DEFAULT_PERSONAS, ...customPersonas],
@@ -1454,7 +1493,10 @@ export default function App() {
 
   return (
     <InAppBrowserProvider onSendToChat={(prompt) => handleSendMessage(prompt, [])}>
-      <div className="flex h-full h-screen h-[100dvh] w-full min-h-0 overflow-hidden bg-canvas text-ink transition-colors duration-200">
+      <div
+        ref={shellRef}
+        className="rk-app-shell bg-canvas text-ink transition-colors duration-200"
+      >
       <Sidebar
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}

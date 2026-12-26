@@ -1,6 +1,6 @@
 {
   "name": "Rk Ai",
-  "description": "Rk Ai — Smart Chat PWA Designed and Developed by Ricky Khatri.",
+  "description": "Rk Ai — AI Mode, Deep Search, Smart Chat, PDF/Word/Excel Studio & Image/Video Creator by Ricky Khatri.",
   "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
